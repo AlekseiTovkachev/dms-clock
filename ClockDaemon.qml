@@ -89,6 +89,7 @@ QtObject {
             return _engine;
         const now = Date.now();
         _engine = ClockEngineMod.createClockEngine({ nowMs: now, rawSettings: root.pluginData });
+        _engine.setSystemUse24Hour(SettingsData.use24HourClock !== false);
         snapshot = _engine.dispatch({ type: "setDndState", enabled: SessionData.doNotDisturb === true }, now).snapshot;
         stateRevision += 1;
         return _engine;
@@ -397,6 +398,14 @@ QtObject {
     readonly property Connections _sessionDataConnections: Connections {
         target: SessionData
         function onDoNotDisturbChanged() { root._syncDndState(); }
+    }
+
+    readonly property Connections _settingsDataConnections: Connections {
+        target: SettingsData
+        function onUse24HourClockChanged() {
+            if (root._engine)
+                root._engine.setSystemUse24Hour(SettingsData.use24HourClock !== false);
+        }
     }
 
     readonly property Component _notifyProcessComponent: Component {

@@ -3,7 +3,7 @@ import { clonePersistedState, createDefaultState, hydratePersistedState } from "
 import { SILENT_AUDIO_STREAM, areAudioStreamsEqual, buildNotificationEffect, collectExpiredAutoStopAlerts, createRingingAlert, findAlertBySource, findAlertIndexById, resolveAlertPolicy, resolveAudioStream, } from "./alerts.mjs";
 import { ONE_MINUTE_MS, addTimerDurationItem, addTimerPresetItem, collectExpiredRunningTimers, deleteTimerItem, deleteTimerPresetItem, findPresetById, formatPresetDuration, pauseAllTimerItems, pauseTimerItem, resetTimerItem, resumeTimerItem, startTimerItem, updateTimerPresetItem, } from "./timers.mjs";
 import { formatStopwatchLapsForClipboard, pauseStopwatch, recordStopwatchLap, resetStopwatch, startStopwatch, toggleStopwatch, } from "./stopwatch.mjs";
-import { addWorldClockCity, applyWorldClockOffsets, collectUniqueIanas, getTimezoneRefreshBucket, removeWorldClockCity, reorderWorldClockCities, } from "./worldClock.mjs";
+import { addWorldClockCity, applyWorldClockOffsets, collectUniqueIanas, getTimezoneRefreshBucket, removeWorldClockCity, reorderWorldClockCities, resolveUse24HourClock, } from "./worldClock.mjs";
 import { addAlarmItem, cancelAlarmSnoozeItem, deleteAlarmItem, evaluateDueAlarms, formatAlarmDisplayLabel, formatMissedAlarmBody, setAlarmSnoozeUntil, toggleAlarmItem, updateAlarmItem, } from "./alarms.mjs";
 import { POMODORO_SOURCE_ID, completePomodoroIfExpired, getPomodoroPhaseDurationMs, pausePomodoro, reconcilePomodoroAutoDnd, resetPomodoro, skipPomodoroPhase, startPomodoro, } from "./pomodoro.mjs";
 import { computeSurfaceProjection } from "./projections.mjs";
@@ -37,6 +37,7 @@ export class ClockEngine {
     constructor(options) {
         this._idCounter = 0;
         this._dndActive = false;
+        this._systemUse24Hour = true;
         this._lastAudioStream = Object.assign({}, SILENT_AUDIO_STREAM);
         const opts = options || {};
         this._nowMs = finiteNow(opts.nowMs, Date.now());
@@ -120,7 +121,7 @@ export class ClockEngine {
     }
     _evaluateAlarms(now, effects, emitNotifications) {
         const evaluated = evaluateDueAlarms(this._state.alarms, now, this._settings.missedAlarmGraceMinutes);
-        const use24Hour = this._settings.timeFormatOverride !== "12h";
+        const use24Hour = resolveUse24HourClock(this._settings.timeFormatOverride, this._systemUse24Hour);
         for (const evt of evaluated.ringing) {
             this._enqueueAlert({ sourceType: "alarm", sourceId: evt.alarm.id, label: formatAlarmDisplayLabel(evt.alarm, use24Hour), startedAtMs: now }, effects, now, emitNotifications);
         }
@@ -237,6 +238,9 @@ export class ClockEngine {
         if (res.wasRinging)
             this._dismissAlertBySource("timer", id, effects);
         return true;
+    }
+    setSystemUse24Hour(use24Hour) {
+        this._systemUse24Hour = use24Hour !== false;
     }
     getSnapshot(nowMs) {
         const now = finiteNow(nowMs, this._nowMs);

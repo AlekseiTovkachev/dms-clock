@@ -105,6 +105,8 @@ test("projection owns ringing rows, overtime toggle, timer tie-breaks, snoozed a
   assert.equal(snoozed.isActive, true);
   assert.equal(snoozed.primaryAction.label, "Cancel Snooze");
   assert.deepEqual(snoozed.primaryAction.command, { type: "cancelAlarmSnooze", id: "early" });
+  assert.equal(snoozed.quickItems[0].id, "alarm:early");
+  assert.equal(snoozed.quickItems[0].primary.label, "Cancel Snooze");
   engine.dispatch({ type: "pomodoroReset", resetCycle: true }, at1115 + 60_000);
 
   // Shortest running timer wins; equal remaining breaks by shorter total duration then id

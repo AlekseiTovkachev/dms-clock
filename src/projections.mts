@@ -149,6 +149,7 @@ function buildQuickItems(
   state: ClockPersistedState,
   settings: ClockSettings,
   now: number,
+  use24Hour: boolean,
   primaryKey: string | null,
 ): SurfaceQuickItem[] {
   const items: SurfaceQuickItem[] = [];
@@ -208,6 +209,20 @@ function buildQuickItems(
       secondary,
     });
   }
+  for (const alarm of state.alarms) {
+    if (typeof alarm.snoozeUntilMs !== "number" || !isFinite(alarm.snoozeUntilMs)) continue;
+    const target = new Date(alarm.snoozeUntilMs);
+    items.push({
+      id: `alarm:${alarm.id}`,
+      title: alarm.label.trim() || "Snoozed Alarm",
+      time: formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime,
+      isRinging: false,
+      isPaused: false,
+      targetSubTab: "alarm",
+      primary: { label: "Cancel Snooze", icon: "alarm_off", command: { type: "cancelAlarmSnooze", id: alarm.id } },
+      secondary: null,
+    });
+  }
   if (primaryKey) {
     const idx = items.findIndex((item) => item.id === primaryKey);
     if (idx > 0) items.unshift(...items.splice(idx, 1));
@@ -257,7 +272,7 @@ export function computeSurfaceProjection(
     elapsedMs: null,
     primaryAction: null,
     secondaryAction: null,
-    quickItems: buildQuickItems(state, settings, now, primaryKey),
+    quickItems: buildQuickItems(state, settings, now, use24Hour, primaryKey),
     ringingRows,
     localClock,
     worldClocks,
@@ -407,7 +422,7 @@ export function computeSurfaceProjection(
         icon: "alarm_off",
         command: { type: "cancelAlarmSnooze", id: upcoming.alarm.id },
       },
-    });
+    }, `alarm:${upcoming.alarm.id}`);
   }
 
   // Tier 6: Paused work (shortest paused timer > paused Pomodoro > paused Stopwatch)

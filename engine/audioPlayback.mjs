@@ -39,8 +39,17 @@ export function createAudioPlayback(runner, callbacks, options) {
         if (wasPlaying)
             (_a = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onStateChange) === null || _a === void 0 ? void 0 : _a.call(callbacks, { playing: false, sound: "" });
     };
-    const launch = () => {
+    const fail = () => {
         var _a, _b;
+        const failedMode = mode;
+        const failedAlertId = alertId;
+        const failedSound = sound;
+        setIdle();
+        (_a = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onPlaybackFailed) === null || _a === void 0 ? void 0 : _a.call(callbacks, failedSound);
+        if (failedMode === "chime" && failedAlertId)
+            (_b = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onChimeFinished) === null || _b === void 0 ? void 0 : _b.call(callbacks, failedAlertId);
+    };
+    const launch = () => {
         if (!playing || !sound)
             return;
         stopActiveHandle();
@@ -48,7 +57,7 @@ export function createAudioPlayback(runner, callbacks, options) {
         const targetSound = usingFallbackSound ? defaultSound : sound;
         const launchGen = ++gen;
         const handle = runner.spawn([player, targetSound], (exitCode) => {
-            var _a, _b, _c, _d;
+            var _a, _b;
             if (launchGen !== gen || !playing)
                 return;
             activeHandle = null;
@@ -65,13 +74,7 @@ export function createAudioPlayback(runner, callbacks, options) {
                     launch();
                     return;
                 }
-                const failedMode = mode;
-                const failedAlertId = alertId;
-                const failedSound = sound;
-                setIdle();
-                (_b = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onPlaybackFailed) === null || _b === void 0 ? void 0 : _b.call(callbacks, failedSound);
-                if (failedMode === "chime" && failedAlertId)
-                    (_c = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onChimeFinished) === null || _c === void 0 ? void 0 : _c.call(callbacks, failedAlertId);
+                fail();
                 return;
             }
             if (mode === "loop") {
@@ -92,17 +95,11 @@ export function createAudioPlayback(runner, callbacks, options) {
                 const finishedAlertId = alertId;
                 setIdle();
                 if (finishedAlertId)
-                    (_d = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onChimeFinished) === null || _d === void 0 ? void 0 : _d.call(callbacks, finishedAlertId);
+                    (_b = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onChimeFinished) === null || _b === void 0 ? void 0 : _b.call(callbacks, finishedAlertId);
             }
         });
         if (!handle) {
-            const failedMode = mode;
-            const failedAlertId = alertId;
-            const failedSound = sound;
-            setIdle();
-            (_a = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onPlaybackFailed) === null || _a === void 0 ? void 0 : _a.call(callbacks, failedSound);
-            if (failedMode === "chime" && failedAlertId)
-                (_b = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onChimeFinished) === null || _b === void 0 ? void 0 : _b.call(callbacks, failedAlertId);
+            fail();
             return;
         }
         activeHandle = handle;

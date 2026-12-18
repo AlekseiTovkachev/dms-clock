@@ -58,6 +58,7 @@ import {
   getTimezoneRefreshBucket,
   removeWorldClockCity,
   reorderWorldClockCities,
+  resolveUse24HourClock,
 } from "./worldClock.mjs";
 import {
   addAlarmItem,
@@ -146,6 +147,7 @@ export class ClockEngine {
   private _nowMs: number;
   private _idCounter = 0;
   private _dndActive = false;
+  private _systemUse24Hour = true;
   private _lastAudioStream: AudioStreamState = { ...SILENT_AUDIO_STREAM };
   private _lastTimezoneBucket: number;
 
@@ -254,7 +256,7 @@ export class ClockEngine {
 
   private _evaluateAlarms(now: number, effects: EngineEffect[], emitNotifications: boolean): boolean {
     const evaluated = evaluateDueAlarms(this._state.alarms, now, this._settings.missedAlarmGraceMinutes);
-    const use24Hour = this._settings.timeFormatOverride !== "12h";
+    const use24Hour = resolveUse24HourClock(this._settings.timeFormatOverride, this._systemUse24Hour);
     for (const evt of evaluated.ringing) {
       this._enqueueAlert(
         { sourceType: "alarm", sourceId: evt.alarm.id, label: formatAlarmDisplayLabel(evt.alarm, use24Hour), startedAtMs: now },
@@ -376,6 +378,10 @@ export class ClockEngine {
     if (!res.changed) return false;
     if (res.wasRinging) this._dismissAlertBySource("timer", id, effects);
     return true;
+  }
+
+  public setSystemUse24Hour(use24Hour: boolean): void {
+    this._systemUse24Hour = use24Hour !== false;
   }
 
   public getSnapshot(nowMs?: number): ClockSnapshot {

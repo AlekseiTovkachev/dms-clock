@@ -280,7 +280,7 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (typeof PopoutService !== "undefined" && typeof PopoutService.openDankDash === "function")
-                                            PopoutService.openDankDash("weather");
+                                            PopoutService.openDankDash("weather", 0, 0, 0, "");
                                     }
                                 }
                             }

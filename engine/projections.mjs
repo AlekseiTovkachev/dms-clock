@@ -110,7 +110,7 @@ function buildAlertRow(alert, settings, now) {
         secondary,
     };
 }
-function buildQuickItems(state, settings, now, primaryKey) {
+function buildQuickItems(state, settings, now, use24Hour, primaryKey) {
     const items = [];
     for (const alert of state.activeAlerts) {
         const rawTab = alert.sourceType === "alarm" ? "alarm" : alert.sourceType === "timer" ? "timer" : "pomodoro";
@@ -169,6 +169,21 @@ function buildQuickItems(state, settings, now, primaryKey) {
             secondary,
         });
     }
+    for (const alarm of state.alarms) {
+        if (typeof alarm.snoozeUntilMs !== "number" || !isFinite(alarm.snoozeUntilMs))
+            continue;
+        const target = new Date(alarm.snoozeUntilMs);
+        items.push({
+            id: `alarm:${alarm.id}`,
+            title: alarm.label.trim() || "Snoozed Alarm",
+            time: formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime,
+            isRinging: false,
+            isPaused: false,
+            targetSubTab: "alarm",
+            primary: { label: "Cancel Snooze", icon: "alarm_off", command: { type: "cancelAlarmSnooze", id: alarm.id } },
+            secondary: null,
+        });
+    }
     if (primaryKey) {
         const idx = items.findIndex((item) => item.id === primaryKey);
         if (idx > 0)
@@ -187,7 +202,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
     const worldClocks = state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour));
     const shortLocalTime = formatShortLocalTime(localClock, use24Hour);
     const ringingRows = state.activeAlerts.map((a) => buildAlertRow(a, settings, now));
-    const finish = (patch, primaryKey = null) => (Object.assign({ isRinging: false, isActive: false, isPaused: false, progress: -1, alertId: null, alertSourceType: null, ringingCount: state.activeAlerts.length, timerId: null, runningTimerCount: 0, alarmId: null, alarmIsSnoozed: false, nextRingMs: null, pomodoroPhase: null, pomodoroPhaseLabel: "", pomodoroSessionNumber: 0, pomodoroSessionsPerCycle: settings.pomodoroSessionsPerCycle, stopwatchLapCount: state.stopwatch.laps.length, remainingMs: null, elapsedMs: null, primaryAction: null, secondaryAction: null, quickItems: buildQuickItems(state, settings, now, primaryKey), ringingRows,
+    const finish = (patch, primaryKey = null) => (Object.assign({ isRinging: false, isActive: false, isPaused: false, progress: -1, alertId: null, alertSourceType: null, ringingCount: state.activeAlerts.length, timerId: null, runningTimerCount: 0, alarmId: null, alarmIsSnoozed: false, nextRingMs: null, pomodoroPhase: null, pomodoroPhaseLabel: "", pomodoroSessionNumber: 0, pomodoroSessionsPerCycle: settings.pomodoroSessionsPerCycle, stopwatchLapCount: state.stopwatch.laps.length, remainingMs: null, elapsedMs: null, primaryAction: null, secondaryAction: null, quickItems: buildQuickItems(state, settings, now, use24Hour, primaryKey), ringingRows,
         localClock,
         worldClocks }, patch));
     // Tier 1: Ringing alert
@@ -328,7 +343,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
                 icon: "alarm_off",
                 command: { type: "cancelAlarmSnooze", id: upcoming.alarm.id },
             },
-        });
+        }, `alarm:${upcoming.alarm.id}`);
     }
     // Tier 6: Paused work (shortest paused timer > paused Pomodoro > paused Stopwatch)
     const shortestPaused = findShortestTimer(state.timers, "paused", now);

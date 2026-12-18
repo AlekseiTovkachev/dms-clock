@@ -67,13 +67,18 @@ test("one-shot alarms auto-disable, repeating alarms wrap weeks/midnight/year, a
   assert.equal(computeNextAlarmRingMs(engine.getSnapshot().state.alarms[1], localMs(2026, 4, 17, 7, 0, 20)), localMs(2026, 4, 20, 7, 0));
   assert.equal(engine.tick(localMs(2026, 4, 20, 7, 0)).snapshot.ringingAlerts.length, 1);
 
-  // Midnight & year boundary + unlabeled alarm fallback label
+  // Midnight & year boundary + unlabeled alarm fallback label (24h and 12h system clock)
   const nye = localMs(2026, 12, 31, 23, 55);
   const nyEng = createClockEngine({ nowMs: nye });
   nyEng.dispatch({ type: "addAlarm", id: "ny", hour: 0, minute: 5, label: "" }, nye);
   const nyRing = nyEng.tick(localMs(2027, 1, 1, 0, 5));
   assert.equal(nyRing.snapshot.ringingAlerts[0].label, "00:05");
   assert.equal(nyRing.snapshot.state.alarms[0].enabled, false);
+
+  const eng12h = createClockEngine({ nowMs: nye });
+  eng12h.setSystemUse24Hour(false);
+  eng12h.dispatch({ type: "addAlarm", id: "ny12", hour: 0, minute: 5, label: "" }, nye);
+  assert.equal(eng12h.tick(localMs(2027, 1, 1, 0, 5)).snapshot.ringingAlerts[0].label, "12:05 AM");
 });
 
 test("snooze re-rings, supports cancel snooze, and enforces safety auto-stop", () => {

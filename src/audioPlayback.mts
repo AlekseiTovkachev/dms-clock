@@ -79,6 +79,15 @@ export function createAudioPlayback(
     if (wasPlaying) callbacks?.onStateChange?.({ playing: false, sound: "" });
   };
 
+  const fail = (): void => {
+    const failedMode = mode;
+    const failedAlertId = alertId;
+    const failedSound = sound;
+    setIdle();
+    callbacks?.onPlaybackFailed?.(failedSound);
+    if (failedMode === "chime" && failedAlertId) callbacks?.onChimeFinished?.(failedAlertId);
+  };
+
   const launch = (): void => {
     if (!playing || !sound) return;
     stopActiveHandle();
@@ -102,12 +111,7 @@ export function createAudioPlayback(
           launch();
           return;
         }
-        const failedMode = mode;
-        const failedAlertId = alertId;
-        const failedSound = sound;
-        setIdle();
-        callbacks?.onPlaybackFailed?.(failedSound);
-        if (failedMode === "chime" && failedAlertId) callbacks?.onChimeFinished?.(failedAlertId);
+        fail();
         return;
       }
 
@@ -130,12 +134,7 @@ export function createAudioPlayback(
     });
 
     if (!handle) {
-      const failedMode = mode;
-      const failedAlertId = alertId;
-      const failedSound = sound;
-      setIdle();
-      callbacks?.onPlaybackFailed?.(failedSound);
-      if (failedMode === "chime" && failedAlertId) callbacks?.onChimeFinished?.(failedAlertId);
+      fail();
       return;
     }
     activeHandle = handle;
