@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/shell" "$tmp/shell/Clock"
 cp -R "$source_dir/." "$tmp/shell/"
 chmod -R u+w "$tmp/shell"
-cp -R ClockDaemon.qml ClockDashCard.qml ClockBarWidget.qml engine views components "$tmp/shell/Clock/"
+cp -R ./*.qml engine views components "$tmp/shell/Clock/"
 cp tests/surfaces/shell.qml "$tmp/shell/"
 cd "$tmp"
 env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \

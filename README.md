@@ -52,3 +52,5 @@ dms ipc call dmsClock status
 Run `npm ci` and `npm run check` to compile TypeScript and run the Node tests. Commit generated `engine/*.mjs` alongside changes to `src/*.mts`. Restart DMS after changing JavaScript modules if a plugin reload still uses cached code.
 
 [MIT license](LICENSE)
+
+For desktop integration tests, run `bash tests/surfaces/run.sh` with DMS 2.1.2 running, or pass the extracted DMS shell directory as the first argument. The test requires Quickshell, QtTest, Sway and `dbus-run-session`. It launches a headless compositor with a temporary home directory and checks alarm editing, Overview actions, both bar orientations, visibility and popout controls. Dashboard navigation is checked at the host request boundary.
