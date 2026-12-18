@@ -294,6 +294,51 @@ ShellRoot {
                     check(daemon.pomodoro.phase === "work" && daemon.pomodoro.status === "idle" && daemon.pomodoro.completedWorkSessions === 0, "Reset cycle")
                     check(!findItem(tab, item => item.iconName === "replay") && !findItem(tab, item => item.iconName === "restart_alt"), "Reset cycle hides reset buttons")
                     checkBottomGap()
+                    daemon.setActiveSubTab("worldClock")
+                    break
+                case 39:
+                    check(!findItem(tab, item => item.iconName === "tune"), "Empty world clock hides manage button")
+                    check(findItem(tab, item => item._landDots !== undefined && item._landDots.length > 1000), "World map did not decode land dots")
+                    checkBottomGap()
+                    click(findButton(tab, "Add city"))
+                    break
+                case 40:
+                    check(findButton(tab, "Done"), "City picker did not open")
+                    daemon.addWorldClock("new-york")
+                    daemon.addWorldClock("london")
+                    daemon.addWorldClock("tokyo")
+                    daemon.addWorldClock("sydney")
+                    click(findButton(tab, "Done"))
+                    break
+                case 41: {
+                    const map = findItem(tab, item => item._pinCities !== undefined)
+                    check(map && map._pinCities.length === 4, "World map pins missing")
+                    check(findItem(tab, item => item.iconName === "tune"), "Manage cities button missing")
+                    checkBottomGap()
+                    map.hoveredCityId = "tokyo"
+                    break
+                }
+                case 42: {
+                    const map = findItem(tab, item => item._pinCities !== undefined)
+                    check(map && map._activeTooltip && map._activeTooltip.label === "Tokyo", "Hovered pin tooltip missing")
+                    map.hoveredCityId = ""
+                    click(findItem(tab, item => item.iconName === "tune"))
+                    break
+                }
+                case 43:
+                    check(findItem(tab, item => item.iconName === "keyboard_arrow_up"), "Manage mode reorder controls missing")
+                    click(findButton(tab, "Done"))
+                    break
+                case 44:
+                    check(!findItem(tab, item => item.iconName === "keyboard_arrow_up"), "Manage mode did not close")
+                    daemon.removeWorldClock("new-york")
+                    daemon.removeWorldClock("london")
+                    daemon.removeWorldClock("tokyo")
+                    daemon.removeWorldClock("sydney")
+                    break
+                case 45:
+                    check(daemon.worldClocks.length === 0, "Cities did not clear")
+                    checkBottomGap()
                     console.log("SURFACES PASS")
                     Qt.quit()
                 }

@@ -88,6 +88,8 @@ export interface WorldClockCatalogEntry {
   country: string;
   iana: string;
   standardOffsetMinutes: number;
+  lat?: number | null;
+  lon?: number | null;
   aliases?: string[];
 }
 
@@ -116,6 +118,8 @@ export interface WorldClockDisplay {
   abbr: string;
   resolvedOffsetMinutes: number;
   isFallbackOffset: boolean;
+  lat: number | null;
+  lon: number | null;
 }
 
 export interface LocalClockDisplay {

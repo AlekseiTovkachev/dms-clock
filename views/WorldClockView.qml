@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
+import "../components"
 
 Item {
     id: root
@@ -12,7 +13,9 @@ Item {
 
     property real nowMs: Date.now()
     property bool pickerOpen: false
+    property bool managingCities: false
     property string searchQuery: ""
+    property string hoveredCityId: ""
 
     readonly property int _daemonRevision: daemon ? daemon.stateRevision : 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
@@ -20,6 +23,21 @@ Item {
     readonly property var _savedCities: {
         const _rev = _daemonRevision;
         return daemon && Array.isArray(daemon.worldClocks) ? daemon.worldClocks : [];
+    }
+
+    readonly property var localCoords: {
+        const iana = daemon ? daemon.localTimezoneIana : "";
+        if (iana) {
+            const byDaemon = ClockEngineMod.findCityCoordinates(null, iana);
+            if (byDaemon)
+                return byDaemon;
+        }
+        try {
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            return tz ? ClockEngineMod.findCityCoordinates(null, tz) : null;
+        } catch (e) {
+            return null;
+        }
     }
 
     readonly property var localDisplay: {
@@ -73,33 +91,59 @@ Item {
         return ClockEngineMod.searchWorldClockCatalog(root.searchQuery, { limit: 40 });
     }
 
+    readonly property string _localHm: {
+        const digits = localDisplay.timeDigits || "";
+        return digits.length >= 3 ? digits.slice(0, -3) : digits;
+    }
+    readonly property string _localSec: {
+        const digits = localDisplay.timeDigits || "";
+        return digits.length >= 3 ? digits.slice(-3) : "";
+    }
+    readonly property string _localMetaText: {
+        const tz = localDisplay.abbr === localDisplay.utcOffsetLabel
+            ? localDisplay.utcOffsetLabel
+            : localDisplay.abbr + " (" + localDisplay.utcOffsetLabel + ")";
+        return localDisplay.dateLabel + "  ·  " + tz;
+    }
+
     implicitHeight: mainColumn.implicitHeight
 
+    function closePicker() {
+        pickerOpen = false;
+        searchQuery = "";
+        searchField.text = "";
+    }
+
     function handleKeyEvent(event) {
-        if (root.pickerOpen && event.key === Qt.Key_Escape) {
-            root.pickerOpen = false;
-            root.searchQuery = "";
-            event.accepted = true;
-            return true;
+        if (event.key === Qt.Key_Escape) {
+            if (root.pickerOpen) {
+                root.closePicker();
+                event.accepted = true;
+                return true;
+            }
+            if (root.managingCities) {
+                root.managingCities = false;
+                event.accepted = true;
+                return true;
+            }
         }
         return false;
     }
 
-    onLiveChanged: {
-        if (live) {
-            root.nowMs = Date.now();
+    onCityDisplaysChanged: {
+        if (cityDisplays.length === 0) {
+            managingCities = false;
+            hoveredCityId = "";
         }
     }
 
-    Component.onCompleted: {
-        root.nowMs = Date.now();
-    }
+    onLiveChanged: if (live) root.nowMs = Date.now()
+    Component.onCompleted: root.nowMs = Date.now()
 
     Timer {
-        id: liveClockTimer
         interval: 1000
         repeat: true
-        running: root.live
+        running: root.live && root.visible
         onTriggered: root.nowMs = Date.now()
     }
 
@@ -108,141 +152,159 @@ Item {
         anchors.fill: parent
         spacing: Theme.spacingM
 
-        // Local Live Clock Header Card
+        // Hero Card: Local Time + Interactive Dot-Matrix World Map
         DCard {
-            id: localCard
-            Layout.fillHeight: true
+            id: heroCard
             Layout.fillWidth: true
+            Layout.fillHeight: !citiesCard.visible && !pickerCard.visible
             pad: Theme.spacingL
-            implicitHeight: localRow.implicitHeight + pad * 2
+            implicitHeight: heroCol.implicitHeight + pad * 2
 
-            Item {
-                id: localRow
+            Column {
+                id: heroCol
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
-                implicitHeight: Math.max(localLeftCol.implicitHeight, addCityBtn.implicitHeight)
+                spacing: Theme.spacingM
 
-                Column {
-                    id: localLeftCol
-                    anchors.left: parent.left
-                    anchors.right: addCityBtn.left
-                    anchors.rightMargin: Theme.spacingM
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.spacingXS
+                Item {
+                    width: parent.width
+                    implicitHeight: Math.max(localCol.implicitHeight, headerActions.implicitHeight)
 
-                    Row {
-                        spacing: Theme.spacingXS
+                    Column {
+                        id: localCol
+                        anchors.left: parent.left
+                        anchors.right: headerActions.left
+                        anchors.rightMargin: Theme.spacingM
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
 
-                        DIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "schedule"
-                            size: Theme.iconSizeSmall
-                            color: localCard.accentColor
+                        Row {
+                            spacing: 2
+
+                            StyledText {
+                                id: localHmText
+                                text: root._localHm
+                                font.pixelSize: 40
+                                font.weight: Theme.fontWeightMedium
+                                font.features: ({ "tnum": 1 })
+                                color: heroCard.contentColor
+                            }
+
+                            StyledText {
+                                visible: root._localSec !== ""
+                                anchors.baseline: localHmText.baseline
+                                text: root._localSec
+                                font.pixelSize: 22
+                                font.features: ({ "tnum": 1 })
+                                color: heroCard.mutedColor
+                            }
+
+                            StyledText {
+                                visible: root.localDisplay.period !== ""
+                                anchors.baseline: localHmText.baseline
+                                leftPadding: Theme.spacingXS
+                                text: root.localDisplay.period
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Theme.fontWeightMedium
+                                color: heroCard.mutedColor
+                            }
                         }
 
                         StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.trFor("dmsClock", "Local Time")
+                            width: parent.width
+                            text: root._localMetaText
                             font.pixelSize: Theme.fontSizeSmall
-                            font.weight: Theme.fontWeightMedium
-                            color: localCard.mutedColor
-                        }
-
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "·  " + (root.localDisplay.abbr === root.localDisplay.utcOffsetLabel
-                                ? root.localDisplay.utcOffsetLabel
-                                : root.localDisplay.abbr + " (" + root.localDisplay.utcOffsetLabel + ")")
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: localCard.mutedColor
+                            color: heroCard.mutedColor
+                            elide: Text.ElideRight
                         }
                     }
 
                     Row {
+                        id: headerActions
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.spacingXS
 
-                        NumericText {
-                            id: localTimeDigits
-                            text: root.localDisplay.timeDigits
-                            reserveText: root._use24Hour ? "00:00:00" : "12:00:00"
-                            horizontalAlignment: Text.AlignLeft
-                            font.pixelSize: Theme.fontSizeDisplay
-                            font.weight: Theme.fontWeightMedium
-                            color: localCard.contentColor
+                        DActionButton {
+                            visible: root.cityDisplays.length > 0 && !root.pickerOpen && !root.managingCities
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "tune"
+                            buttonSize: Theme.buttonHeightS
+                            tooltipText: I18n.trFor("dmsClock", "Manage cities")
+                            onClicked: root.managingCities = true
                         }
 
-                        StyledText {
-                            id: localPeriodText
-                            visible: root.localDisplay.period !== ""
-                            text: root.localDisplay.period
-                            font.pixelSize: Theme.fontSizeLarge
-                            font.weight: Theme.fontWeightMedium
-                            color: localCard.mutedColor
-                            anchors.baseline: localTimeDigits.baseline
+                        DButton {
+                            visible: root.managingCities
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.trFor("dmsClock", "Done")
+                            variant: "text"
+                            buttonHeight: Theme.buttonHeightS
+                            onClicked: root.managingCities = false
                         }
-                    }
 
-                    StyledText {
-                        text: root.localDisplay.dateLabel
-                        font.pixelSize: Theme.fontSizeMedium
-                        color: localCard.mutedColor
+                        DButton {
+                            visible: !root.managingCities
+                            anchors.verticalCenter: parent.verticalCenter
+                            variant: root.pickerOpen ? "text" : "tonal"
+                            iconName: root.pickerOpen ? "" : "add"
+                            text: root.pickerOpen ? I18n.trFor("dmsClock", "Done") : I18n.trFor("dmsClock", "Add city")
+                            buttonHeight: Theme.buttonHeightS
+                            onClicked: {
+                                if (root.pickerOpen) {
+                                    root.closePicker();
+                                } else {
+                                    root.pickerOpen = true;
+                                    searchField.forceActiveFocus();
+                                }
+                            }
+                        }
                     }
                 }
 
-                DButton {
-                    id: addCityBtn
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    variant: root.pickerOpen ? "outlined" : "tonal"
-                    iconName: root.pickerOpen ? "close" : "add"
-                    text: root.pickerOpen ? I18n.trFor("dmsClock", "Done") : I18n.trFor("dmsClock", "Add city")
-                    onClicked: {
-                        root.pickerOpen = !root.pickerOpen;
-                        if (root.pickerOpen) {
-                            searchField.forceActiveFocus();
-                        } else {
-                            root.searchQuery = "";
-                            searchField.text = "";
-                        }
+                WorldClockMap {
+                    id: worldMap
+                    width: parent.width
+                    cities: root.cityDisplays
+                    localCoords: root.localCoords
+                    localTimeText: root.localDisplay.displayTime
+                    nowMs: root.nowMs
+                    hoveredCityId: root.hoveredCityId
+                    surfaceColor: heroCard.color
+                    onHoveredCityIdChanged: {
+                        if (root.hoveredCityId !== hoveredCityId)
+                            root.hoveredCityId = hoveredCityId;
                     }
                 }
             }
         }
 
-        // Offline City Search & Picker
+        // Inline Offline City Search Picker
         DCard {
             id: pickerCard
             visible: root.pickerOpen
             Layout.fillWidth: true
-            pad: Theme.spacingM
+            Layout.fillHeight: !citiesCard.visible
+            pad: Theme.spacingL
             implicitHeight: visible ? pickerCol.implicitHeight + pad * 2 : 0
 
-            Column {
+            ColumnLayout {
                 id: pickerCol
-                width: parent.width
+                anchors.fill: parent
                 spacing: Theme.spacingS
 
                 DSearchField {
                     id: searchField
-                    width: parent.width
-                    placeholderText: I18n.trFor("dmsClock", "Search cities, countries, or offsets (e.g. Tokyo, UTC+9)")
+                    Layout.fillWidth: true
+                    placeholderText: I18n.trFor("dmsClock", "Search city, country, or offset (e.g. Tokyo, UTC+9)")
                     text: root.searchQuery
                     onTextEdited: root.searchQuery = text
                     onCleared: root.searchQuery = ""
                 }
 
                 StyledText {
-                    width: parent.width
-                    text: root.searchQuery.trim() === ""
-                        ? I18n.trFor("dmsClock", "Popular cities (offline catalog)")
-                        : I18n.trFor("dmsClock", "%1 matching cities").arg(root.searchResults.length)
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: pickerCard.mutedColor
-                }
-
-                StyledText {
                     visible: root.searchResults.length === 0
-                    width: parent.width
+                    Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     topPadding: Theme.spacingM
                     bottomPadding: Theme.spacingM
@@ -251,288 +313,274 @@ Item {
                     color: pickerCard.mutedColor
                 }
 
-                Flickable {
-                    id: resultsFlick
+                ListView {
+                    id: resultsList
                     visible: root.searchResults.length > 0
-                    width: parent.width
-                    height: Math.min(240, resultsCol.implicitHeight)
-                    contentWidth: width
-                    contentHeight: resultsCol.implicitHeight
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    implicitHeight: Math.min(count * 46, 220)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    model: root.searchResults
 
-                    Column {
-                        id: resultsCol
-                        width: resultsFlick.width
-                        spacing: Theme.spacingXS
+                    delegate: Item {
+                        id: resultRow
+                        required property int index
+                        required property var modelData
+                        readonly property bool alreadyAdded: root._addedIdMap[modelData.id] === true
 
-                        Repeater {
-                            model: root.searchResults
+                        width: ListView.view.width
+                        height: 46
 
-                            delegate: StyledRect {
-                                id: resultRow
-                                required property var modelData
-                                readonly property bool alreadyAdded: root._addedIdMap[modelData.id] === true
+                        Column {
+                            anchors.left: parent.left
+                            anchors.right: addEntryBtn.left
+                            anchors.rightMargin: Theme.spacingS
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
 
-                                width: resultsCol.width
-                                implicitHeight: Math.max(48, resultMetaCol.implicitHeight + Theme.spacingS * 2)
-                                radius: Theme.cornerRadiusM
-                                color: Theme.chipSurface
+                            Row {
+                                width: parent.width
+                                spacing: Theme.spacingXS
 
-                                Column {
-                                    id: resultMetaCol
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.spacingM
-                                    anchors.right: addEntryBtn.left
-                                    anchors.rightMargin: Theme.spacingS
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 2
-
-                                    StyledText {
-                                        width: parent.width
-                                        text: resultRow.modelData.country
-                                            ? resultRow.modelData.city + ", " + resultRow.modelData.country
-                                            : resultRow.modelData.city
-                                        font.pixelSize: Theme.fontSizeMedium
-                                        font.weight: Theme.fontWeightMedium
-                                        color: Theme.onSurface
-                                        elide: Text.ElideRight
-                                    }
-
-                                    StyledText {
-                                        width: parent.width
-                                        text: resultRow.modelData.iana + "  ·  " + ClockEngineMod.formatUtcOffset(resultRow.modelData.standardOffsetMinutes)
-                                        font.pixelSize: Theme.fontSizeSmall
-                                        color: Theme.onSurfaceVariant
-                                        elide: Text.ElideRight
-                                    }
+                                StyledText {
+                                    id: resCity
+                                    width: Math.min(implicitWidth, parent.width)
+                                    text: resultRow.modelData.city
+                                    font.pixelSize: Theme.fontSizeMedium
+                                    font.weight: Theme.fontWeightMedium
+                                    color: pickerCard.contentColor
+                                    elide: Text.ElideRight
                                 }
 
-                                DButton {
-                                    id: addEntryBtn
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: Theme.spacingS
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    buttonHeight: Theme.buttonHeightXS
-                                    variant: resultRow.alreadyAdded ? "text" : "tonal"
-                                    enabled: !resultRow.alreadyAdded
-                                    iconName: resultRow.alreadyAdded ? "check" : "add"
-                                    text: resultRow.alreadyAdded ? I18n.trFor("dmsClock", "Added") : I18n.trFor("dmsClock", "Add")
-                                    onClicked: {
-                                        if (root.daemon) {
-                                            root.daemon.addWorldClock(resultRow.modelData.id);
-                                        }
-                                    }
+                                StyledText {
+                                    visible: resultRow.modelData.country !== ""
+                                    width: Math.max(0, Math.min(implicitWidth, parent.width - resCity.width - Theme.spacingXS))
+                                    anchors.baseline: resCity.baseline
+                                    text: resultRow.modelData.country
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: pickerCard.mutedColor
+                                    elide: Text.ElideRight
                                 }
                             }
+
+                            StyledText {
+                                width: parent.width
+                                text: resultRow.modelData.iana + "  ·  " + ClockEngineMod.formatUtcOffset(resultRow.modelData.standardOffsetMinutes)
+                                font.pixelSize: Theme.fontSizeXSmall
+                                color: pickerCard.mutedColor
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        DActionButton {
+                            id: addEntryBtn
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: resultRow.alreadyAdded ? "check" : "add"
+                            iconColor: resultRow.alreadyAdded ? Theme.primary : pickerCard.contentColor
+                            enabled: !resultRow.alreadyAdded
+                            tooltipText: resultRow.alreadyAdded
+                                ? I18n.trFor("dmsClock", "Added")
+                                : I18n.trFor("dmsClock", "Add %1").arg(resultRow.modelData.city)
+                            onClicked: root.daemon?.addWorldClock(resultRow.modelData.id)
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Theme.withAlpha(Theme.outlineVariant, 0.45)
+                            visible: resultRow.index < resultsList.count - 1
                         }
                     }
                 }
             }
         }
 
-        // Empty State when no cities added yet
+        // Unified Saved Cities Card
         DCard {
-            id: emptyCard
-            Layout.fillHeight: true
-            visible: root.cityDisplays.length === 0 && !root.pickerOpen
-            Layout.fillWidth: true
-            pad: Theme.spacingL
-            implicitHeight: visible ? emptyCol.implicitHeight + pad * 2 : 0
-
-            Column {
-                id: emptyCol
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width
-                spacing: Theme.spacingS
-
-                DIcon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    name: "public"
-                    size: Theme.iconSizeLarge
-                    color: emptyCard.accentColor
-                }
-
-                StyledText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.trFor("dmsClock", "No world clocks yet")
-                    font.pixelSize: Theme.fontSizeLarge
-                    font.weight: Theme.fontWeightMedium
-                    color: emptyCard.contentColor
-                }
-
-                StyledText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.trFor("dmsClock", "Add cities to compare times, DST offsets, and day differences offline.")
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: emptyCard.mutedColor
-                }
-            }
-        }
-
-        // Reorderable Persisted Cities List
-        Column {
-            id: cityListCol
+            id: citiesCard
             visible: root.cityDisplays.length > 0
             Layout.fillWidth: true
-            spacing: Theme.spacingS
+            Layout.fillHeight: true
+            pad: Theme.spacingL
+            implicitHeight: visible ? citiesList.implicitHeight + pad * 2 : 0
 
-            Repeater {
-                model: root.cityDisplays
+            ListView {
+                id: citiesList
+                anchors.fill: parent
+                anchors.leftMargin: -Theme.spacingS
+                anchors.rightMargin: -Theme.spacingS
+                implicitHeight: Math.min(count * 54, 270)
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.cityDisplays.length
 
-                delegate: DCard {
-                    id: cityCard
-                    required property var modelData
+                delegate: Item {
+                    id: cityRow
                     required property int index
+                    readonly property var city: root.cityDisplays[index] ?? null
+                    readonly property bool isHovered: city !== null && root.hoveredCityId === city.id
 
-                    width: cityListCol.width
-                    pad: Theme.spacingM
-                    implicitHeight: cityRow.implicitHeight + pad * 2
+                    width: ListView.view.width
+                    height: 54
 
-                    Item {
-                        id: cityRow
-                        width: parent.width
-                        implicitHeight: Math.max(cityInfoCol.implicitHeight, cityRightRow.implicitHeight)
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: 2
+                        anchors.bottomMargin: 2
+                        radius: Theme.cornerRadiusS
+                        color: cityRow.isHovered ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
+                    }
 
-                        Column {
-                            id: cityInfoCol
-                            anchors.left: parent.left
-                            anchors.right: cityRightRow.left
-                            anchors.rightMargin: Theme.spacingM
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.spacingXXS
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                        onEntered: if (cityRow.city) root.hoveredCityId = cityRow.city.id
+                        onExited: if (cityRow.city && root.hoveredCityId === cityRow.city.id) root.hoveredCityId = ""
+                    }
 
-                            Row {
-                                width: parent.width
-                                spacing: Theme.spacingXS
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.spacingS
+                        anchors.right: rightSlot.left
+                        anchors.rightMargin: Theme.spacingM
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
 
-                                StyledText {
-                                    id: cityNameText
-                                    width: Math.min(implicitWidth, parent.width)
-                                    text: cityCard.modelData.city
-                                    font.pixelSize: Theme.fontSizeLarge
-                                    font.weight: Theme.fontWeightMedium
-                                    color: cityCard.contentColor
-                                    elide: Text.ElideRight
-                                    wrapMode: Text.NoWrap
-                                }
+                        Row {
+                            width: parent.width
+                            spacing: Theme.spacingXS
 
-                                StyledText {
-                                    visible: cityCard.modelData.country !== ""
-                                    width: Math.max(0, Math.min(implicitWidth, parent.width - cityNameText.width - Theme.spacingXS))
-                                    anchors.baseline: cityNameText.baseline
-                                    text: cityCard.modelData.country
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: cityCard.mutedColor
-                                    elide: Text.ElideRight
-                                    wrapMode: Text.NoWrap
-                                }
+                            StyledText {
+                                id: cityNameText
+                                width: Math.min(implicitWidth, parent.width)
+                                text: cityRow.city ? cityRow.city.city : ""
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Theme.fontWeightMedium
+                                color: cityRow.isHovered ? Theme.primary : citiesCard.contentColor
+                                elide: Text.ElideRight
                             }
 
-                            Row {
-                                width: parent.width
-                                spacing: Theme.spacingXS
-
-                                StyledText {
-                                    text: cityCard.modelData.dayDeltaLabel
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    font.weight: cityCard.modelData.dayDelta !== 0
-                                        ? Theme.fontWeightMedium
-                                        : Theme.fontWeight
-                                    color: cityCard.modelData.dayDelta !== 0
-                                        ? cityCard.accentColor
-                                        : cityCard.mutedColor
-                                }
-
-                                StyledText {
-                                    text: "·  " + cityCard.modelData.relativeOffsetLabel
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: cityCard.mutedColor
-                                }
-
-                                StyledText {
-                                    text: "·  " + (cityCard.modelData.abbr === cityCard.modelData.utcOffsetLabel
-                                        ? cityCard.modelData.utcOffsetLabel
-                                        : cityCard.modelData.abbr + " (" + cityCard.modelData.utcOffsetLabel + ")")
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: cityCard.mutedColor
-                                }
+                            StyledText {
+                                visible: cityRow.city && cityRow.city.country !== ""
+                                width: Math.max(0, Math.min(implicitWidth, parent.width - cityNameText.width - Theme.spacingXS))
+                                anchors.baseline: cityNameText.baseline
+                                text: cityRow.city ? cityRow.city.country : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: citiesCard.mutedColor
+                                elide: Text.ElideRight
                             }
                         }
 
                         Row {
-                            id: cityRightRow
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.spacingS
+                            width: parent.width
+                            spacing: Theme.spacingXS
 
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.spacingXXS
-
-                                NumericText {
-                                    id: cityTimeDigits
-                                    text: cityCard.modelData.timeDigits
-                                    reserveText: root._use24Hour ? "00:00" : "12:00"
-                                    horizontalAlignment: Text.AlignRight
-                                    font.pixelSize: Theme.fontSizeXXLarge
-                                    font.weight: Theme.fontWeightMedium
-                                    color: cityCard.contentColor
-                                }
-
-                                StyledText {
-                                    visible: cityCard.modelData.period !== ""
-                                    anchors.baseline: cityTimeDigits.baseline
-                                    text: cityCard.modelData.period
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    font.weight: Theme.fontWeightMedium
-                                    color: cityCard.mutedColor
-                                }
+                            StyledText {
+                                text: cityRow.city ? cityRow.city.dayDeltaLabel : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: cityRow.city && cityRow.city.dayDelta !== 0 ? Theme.fontWeightMedium : Theme.fontWeight
+                                color: cityRow.city && cityRow.city.dayDelta !== 0 ? citiesCard.accentColor : citiesCard.mutedColor
                             }
 
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
+                            StyledText {
+                                text: cityRow.city ? "·  " + cityRow.city.relativeOffsetLabel : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: citiesCard.mutedColor
+                            }
 
-                                DIconButton {
-                                    iconName: "keyboard_arrow_up"
-                                    size: "s"
-                                    widthMode: "narrow"
-                                    enabled: cityCard.index > 0
-                                    tooltipText: I18n.trFor("dmsClock", "Move up")
-                                    onClicked: {
-                                        if (root.daemon) {
-                                            root.daemon.reorderWorldClock(cityCard.index, cityCard.index - 1);
-                                        }
-                                    }
-                                }
-
-                                DIconButton {
-                                    iconName: "keyboard_arrow_down"
-                                    size: "s"
-                                    widthMode: "narrow"
-                                    enabled: cityCard.index < root.cityDisplays.length - 1
-                                    tooltipText: I18n.trFor("dmsClock", "Move down")
-                                    onClicked: {
-                                        if (root.daemon) {
-                                            root.daemon.reorderWorldClock(cityCard.index, cityCard.index + 1);
-                                        }
-                                    }
-                                }
-
-                                DIconButton {
-                                    iconName: "delete_outline"
-                                    size: "s"
-                                    widthMode: "narrow"
-                                    tooltipText: I18n.trFor("dmsClock", "Remove city")
-                                    onClicked: {
-                                        if (root.daemon) {
-                                            root.daemon.removeWorldClock(cityCard.modelData.id);
-                                        }
-                                    }
-                                }
+                            StyledText {
+                                visible: cityRow.city && cityRow.city.abbr !== ""
+                                text: cityRow.city ? "·  " + cityRow.city.abbr : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: citiesCard.mutedColor
                             }
                         }
+                    }
+
+                    Item {
+                        id: rightSlot
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.spacingS
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: root.managingCities ? manageActions.implicitWidth : timeRow.implicitWidth
+                        height: Math.max(timeRow.implicitHeight, manageActions.implicitHeight)
+
+                        Row {
+                            id: timeRow
+                            visible: !root.managingCities
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.spacingXXS
+
+                            StyledText {
+                                id: cityTimeDigits
+                                text: cityRow.city ? cityRow.city.timeDigits : ""
+                                font.pixelSize: Theme.fontSizeXXLarge
+                                font.weight: Theme.fontWeightMedium
+                                font.features: ({ "tnum": 1 })
+                                color: citiesCard.contentColor
+                            }
+
+                            StyledText {
+                                visible: cityRow.city && cityRow.city.period !== ""
+                                anchors.baseline: cityTimeDigits.baseline
+                                text: cityRow.city ? cityRow.city.period : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Theme.fontWeightMedium
+                                color: citiesCard.mutedColor
+                            }
+                        }
+
+                        Row {
+                            id: manageActions
+                            visible: root.managingCities
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            DActionButton {
+                                iconName: "keyboard_arrow_up"
+                                iconSize: Theme.iconSizeSmall
+                                buttonSize: 30
+                                enabled: cityRow.index > 0
+                                tooltipText: I18n.trFor("dmsClock", "Move up")
+                                onClicked: root.daemon?.reorderWorldClock(cityRow.index, cityRow.index - 1)
+                            }
+
+                            DActionButton {
+                                iconName: "keyboard_arrow_down"
+                                iconSize: Theme.iconSizeSmall
+                                buttonSize: 30
+                                enabled: cityRow.index < root.cityDisplays.length - 1
+                                tooltipText: I18n.trFor("dmsClock", "Move down")
+                                onClicked: root.daemon?.reorderWorldClock(cityRow.index, cityRow.index + 1)
+                            }
+
+                            DActionButton {
+                                iconName: "close"
+                                iconSize: Theme.iconSizeSmall
+                                iconColor: Theme.error
+                                buttonSize: 30
+                                tooltipText: I18n.trFor("dmsClock", "Remove city")
+                                onClicked: if (cityRow.city) root.daemon?.removeWorldClock(cityRow.city.id)
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.spacingS
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.spacingS
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.withAlpha(Theme.outlineVariant, 0.45)
+                        visible: cityRow.index < citiesList.count - 1
                     }
                 }
             }

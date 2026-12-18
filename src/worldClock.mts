@@ -13,6 +13,7 @@ import { WORLD_CLOCK_CATALOG, findCatalogCityById } from "./worldClockCatalog.mj
 export { WORLD_CLOCK_CATALOG, findCatalogCityById } from "./worldClockCatalog.mjs";
 
 export const LOCAL_TIMEZONE_KEY = "__LOCAL__";
+export const LOCAL_IANA_KEY = "__LOCAL_IANA__";
 
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MONTHS = [
@@ -323,6 +324,9 @@ export function parseBatchedTimezoneOutput(
     if (key !== LOCAL_TIMEZONE_KEY && !isValidIanaTimezone(key)) {
       continue;
     }
+    if (key === LOCAL_IANA_KEY) {
+      continue;
+    }
     const spaceIdx = rest.indexOf(" ");
     const rawOffset = spaceIdx === -1 ? rest : rest.slice(0, spaceIdx);
     const abbr = spaceIdx === -1 ? "" : rest.slice(spaceIdx + 1).trim();
@@ -444,6 +448,41 @@ function formatClockParts(
   };
 }
 
+export function findCityCoordinates(
+  id?: string | null,
+  iana?: string | null,
+): { lat: number; lon: number } | null {
+  if (typeof id === "string" && id.trim()) {
+    const byId = findCatalogCityById(id.trim());
+    if (
+      byId &&
+      typeof byId.lat === "number" &&
+      isFinite(byId.lat) &&
+      typeof byId.lon === "number" &&
+      isFinite(byId.lon)
+    ) {
+      return { lat: byId.lat, lon: byId.lon };
+    }
+  }
+  if (typeof iana === "string" && iana.trim()) {
+    const targetIana = iana.trim();
+    for (let i = 0; i < WORLD_CLOCK_CATALOG.length; i++) {
+      const entry = WORLD_CLOCK_CATALOG[i];
+      if (
+        entry &&
+        entry.iana === targetIana &&
+        typeof entry.lat === "number" &&
+        isFinite(entry.lat) &&
+        typeof entry.lon === "number" &&
+        isFinite(entry.lon)
+      ) {
+        return { lat: entry.lat, lon: entry.lon };
+      }
+    }
+  }
+  return null;
+}
+
 function findFallbackOffsetMinutes(city: WorldClockCity): number {
   const byId = findCatalogCityById(city.id);
   if (byId) {
@@ -520,6 +559,7 @@ export function computeWorldClockDisplay(
   const formatted = formatClockParts(cityParts.hours, cityParts.minutes, cityParts.seconds, use24Hour, false);
   const utcOffsetLabel = formatUtcOffset(resolvedOffset);
   const abbr = typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel;
+  const coords = findCityCoordinates(city.id, city.iana);
 
   return {
     id: city.id,
@@ -537,6 +577,8 @@ export function computeWorldClockDisplay(
     abbr: abbr,
     resolvedOffsetMinutes: resolvedOffset,
     isFallbackOffset: !hasResolvedOffset,
+    lat: coords ? coords.lat : null,
+    lon: coords ? coords.lon : null,
   };
 }
 
@@ -703,6 +745,24 @@ export function applyWorldClockOffsets(
   return changed;
 }
 
+export function parseLocalIanaFromTimezoneOutput(stdout: string): string {
+  if (typeof stdout !== "string" || !stdout) {
+    return "";
+  }
+  const lines = stdout.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line.indexOf(LOCAL_IANA_KEY + "\t") !== 0) {
+      continue;
+    }
+    const raw = line.slice(LOCAL_IANA_KEY.length + 1).trim().replace(/^:/, "");
+    if (isValidIanaTimezone(raw)) {
+      return raw;
+    }
+  }
+  return "";
+}
+
 export function buildBatchedTimezoneCommand(ianas: readonly string[]): string[] {
   const safeIanas: string[] = [];
   for (let i = 0; i < ianas.length; i++) {
@@ -715,6 +775,11 @@ export function buildBatchedTimezoneCommand(ianas: readonly string[]): string[] 
     'printf "' +
     LOCAL_TIMEZONE_KEY +
     '\\t%s\\n" "$(date "+%z %Z" 2>/dev/null)"; ' +
+    'local_tz="${TZ:-}"; ' +
+    'if [ -z "$local_tz" ]; then local_tz="$(readlink -f /etc/localtime 2>/dev/null | sed -n \'s|.*/zoneinfo/||p\')"; fi; ' +
+    'if [ -n "$local_tz" ]; then printf "' +
+    LOCAL_IANA_KEY +
+    '\\t%s\\n" "$local_tz"; fi; ' +
     'for tz in "$@"; do printf "%s\\t%s\\n" "$tz" "$(TZ="$tz" date "+%z %Z" 2>/dev/null)"; done';
   return ["sh", "-c", script, "_"].concat(safeIanas);
 }

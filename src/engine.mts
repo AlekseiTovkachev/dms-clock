@@ -133,18 +133,21 @@ export {
 } from "./state.mjs";
 
 export {
+  LOCAL_IANA_KEY,
   LOCAL_TIMEZONE_KEY,
   WORLD_CLOCK_CATALOG,
   buildBatchedTimezoneCommand,
   computeLocalClockDisplay,
   computeWorldClockDisplay,
   findCatalogCityById,
+  findCityCoordinates,
   formatDayDelta,
   formatRelativeOffset,
   formatUtcOffset,
   getLocalOffsetMinutes,
   isValidIanaTimezone,
   parseBatchedTimezoneOutput,
+  parseLocalIanaFromTimezoneOutput,
   parseUtcOffsetString,
   resolveUse24HourClock,
   searchWorldClockCatalog,

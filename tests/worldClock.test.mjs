@@ -12,6 +12,7 @@ import {
   resolveUse24HourClock,
   computeWorldClockDisplay,
   computeLocalClockDisplay,
+  findCityCoordinates,
 } from "../engine/engine.mjs";
 
 test("offline curated catalog has ~250 unique major world cities with valid metadata and diverse offsets", () => {
@@ -473,4 +474,47 @@ test("hourly refresh probes the local zone even without saved cities", () => {
   const engine = createClockEngine({ nowMs: now });
   assert.deepEqual(engine.tick(now + 1000).effects, [{ type: "refreshTimezones", ianas: [] }]);
   assert.deepEqual(engine.tick(now + 2000).effects, []);
+});
+
+test("catalog entries expose offline coordinates and computeWorldClockDisplay includes lat/lon", () => {
+  for (const entry of WORLD_CLOCK_CATALOG) {
+    if (entry.id === "utc") {
+      assert.equal(entry.lat, null);
+      assert.equal(entry.lon, null);
+      continue;
+    }
+    assert.ok(
+      typeof entry.lat === "number" && entry.lat >= -60 && entry.lat <= 78,
+      `Invalid lat for ${entry.id}: ${entry.lat}`,
+    );
+    assert.ok(
+      typeof entry.lon === "number" && entry.lon >= -180 && entry.lon <= 180,
+      `Invalid lon for ${entry.id}: ${entry.lon}`,
+    );
+  }
+
+  // Distinct cities sharing an IANA zone resolve to their own coordinates
+  const sf = findCityCoordinates("san-francisco", "America/Los_Angeles");
+  const la = findCityCoordinates("los-angeles", "America/Los_Angeles");
+  assert.ok(sf && la && Math.abs(sf.lat - la.lat) > 3);
+
+  // Unknown id falls back to IANA zone lookup
+  const byIana = findCityCoordinates(null, "Asia/Jerusalem");
+  assert.ok(byIana && byIana.lat > 31 && byIana.lon > 34);
+
+  // Display projection carries coordinates
+  const display = computeWorldClockDisplay(
+    {
+      id: "tokyo",
+      city: "Tokyo",
+      country: "Japan",
+      iana: "Asia/Tokyo",
+      offsetMinutes: 540,
+      abbr: "JST",
+    },
+    Date.UTC(2026, 5, 1, 12, 0, 0),
+    0,
+    true,
+  );
+  assert.ok(display.lat > 35 && display.lon > 139);
 });

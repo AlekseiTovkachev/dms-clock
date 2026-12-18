@@ -57,6 +57,7 @@ QtObject {
     readonly property bool barVisible: snapshot ? snapshot.barVisible : false
     readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
     property string localTimezoneAbbr: ""
+    property string localTimezoneIana: ""
     property bool _timezoneRefreshBusy: false
     property var _pendingTimezoneIanas: null
     property bool _localTimezoneProbed: false
@@ -624,9 +625,18 @@ QtObject {
 
     function _handleTimezoneRefreshOutput(stdoutText) {
         const parsed = ClockEngineMod.parseBatchedTimezoneOutput(stdoutText || "");
+        const localIana = ClockEngineMod.parseLocalIanaFromTimezoneOutput(stdoutText || "");
+        let localChanged = false;
         const localInfo = parsed[ClockEngineMod.LOCAL_TIMEZONE_KEY];
         if (localInfo && localInfo.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
             root.localTimezoneAbbr = localInfo.abbr;
+            localChanged = true;
+        }
+        if (localIana && localIana !== root.localTimezoneIana) {
+            root.localTimezoneIana = localIana;
+            localChanged = true;
+        }
+        if (localChanged) {
             root.stateRevision += 1;
         }
         const cityOffsets = {};
