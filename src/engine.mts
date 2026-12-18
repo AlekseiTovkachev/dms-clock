@@ -315,11 +315,13 @@ export class ClockEngine {
     }
 
     // 3. Reconcile Pomodoro expiry & auto-DND ordering (Work restores DND before alert; Break enqueues alert before enabling DND).
-    const pomo = completePomodoroIfExpired(this._state.pomodoro, this._settings, now);
+    const originalDeadline = this._state.pomodoro.endAtMs;
+    const staleRestart = isHydration && originalDeadline !== null &&
+      now >= originalDeadline + resolveAlertPolicy("pomodoro", this._settings, this._dndActive).autoStopMs;
+    const pomo = completePomodoroIfExpired(this._state.pomodoro, this._settings, staleRestart ? originalDeadline : now);
     if (pomo.completed) {
       mutated = true;
-      const pomoAutoStopMs = resolveAlertPolicy("pomodoro", this._settings, this._dndActive).autoStopMs;
-      if (isHydration && now >= pomo.completedAtMs + pomoAutoStopMs) {
+      if (staleRestart) {
         this._state.pomodoro = { ...pomo.state, status: "idle", remainingMs: pomo.state.durationMs, endAtMs: null };
         this._reconcilePomodoroDnd(effects);
       } else {

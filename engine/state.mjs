@@ -107,13 +107,15 @@ function sanitizeTimers(raw) {
         const durationMs = Math.round(posNum(item["durationMs"], 0));
         if (durationMs <= 0)
             continue;
+        const status = enumOr(item["status"], ["idle", "running", "paused", "ringing"], "idle");
+        const endAtMs = nullableNum(item["endAtMs"]);
         out.push({
             id: item["id"],
             label: strOr(item["label"]),
             durationMs,
             remainingMs: nonNegNum(item["remainingMs"], durationMs),
-            status: enumOr(item["status"], ["idle", "running", "paused", "ringing"], "idle"),
-            endAtMs: nullableNum(item["endAtMs"]),
+            status: status === "running" && endAtMs === null ? "paused" : status,
+            endAtMs: status === "running" ? endAtMs : null,
             expiredAtMs: nullableNum(item["expiredAtMs"]),
         });
     }

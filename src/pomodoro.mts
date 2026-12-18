@@ -83,20 +83,38 @@ export function completePomodoroIfExpired(
   if (state.status !== "running" || state.endAtMs === null || !isFinite(state.endAtMs) || nowMs < state.endAtMs) {
     return { completed: false, completedPhase: state.phase, completedAtMs: nowMs, completionLabel: "", state };
   }
-  const next = getNextPomodoroTransition(state.phase, state.completedWorkSessions, settings);
-  const auto = settings.pomodoroAutoAdvance === true;
+  const auto = settings.pomodoroAutoAdvance;
+  let completedPhase = state.phase;
+  let completedAtMs = state.endAtMs;
+  let sessions = state.completedWorkSessions;
+  // Skip whole cycles first so even a long suspend needs at most one cycle of work.
+  if (auto) {
+    const count = settings.pomodoroSessionsPerCycle;
+    const cycleMs = count * getPomodoroPhaseDurationMs("work", settings)
+      + (count - 1) * getPomodoroPhaseDurationMs("shortBreak", settings)
+      + getPomodoroPhaseDurationMs("longBreak", settings);
+    const cycles = Math.floor((nowMs - completedAtMs) / cycleMs);
+    sessions += cycles * count;
+    completedAtMs += cycles * cycleMs;
+  }
+  let next = getNextPomodoroTransition(completedPhase, sessions, settings);
+  while (auto && nowMs - completedAtMs >= next.nextDurationMs) {
+    completedPhase = next.nextPhase;
+    completedAtMs += next.nextDurationMs;
+    next = getNextPomodoroTransition(completedPhase, next.nextCompletedWorkSessions, settings);
+  }
   return {
     completed: true,
-    completedPhase: state.phase,
-    completedAtMs: state.endAtMs,
-    completionLabel: getPomodoroCompletionLabel(state.phase, next.nextPhase),
+    completedPhase,
+    completedAtMs,
+    completionLabel: getPomodoroCompletionLabel(completedPhase, next.nextPhase),
     state: {
       phase: next.nextPhase,
       status: auto ? "running" : "ringing",
       completedWorkSessions: next.nextCompletedWorkSessions,
       durationMs: next.nextDurationMs,
       remainingMs: next.nextDurationMs,
-      endAtMs: auto ? nowMs + next.nextDurationMs : null,
+      endAtMs: auto ? completedAtMs + next.nextDurationMs : null,
       priorDndState: state.priorDndState,
     },
   };

@@ -23,3 +23,29 @@ for (const type of ["pauseTimer", "pauseAllTimers", "pomodoroPause", "pomodoroTo
     }
   });
 }
+
+test("a timer missing its deadline recovers as paused", () => {
+  const engine = createClockEngine();
+  const timer = { id: "bad", durationMs: 5000, remainingMs: 3000, status: "running", endAtMs: null };
+  const { snapshot } = engine.hydrateState({ timers: [timer] }, 5000);
+  assert.equal(snapshot.state.timers[0].status, "paused");
+  assert.equal(snapshot.state.timers[0].remainingMs, 3000);
+});
+
+test("automatic phases keep scheduled boundaries and emit only the latest completion", () => {
+  const rawSettings = { pomodoroWorkMinutes: 5, pomodoroShortBreakMinutes: 2,
+    pomodoroLongBreakMinutes: 4, pomodoroSessionsPerCycle: 2, pomodoroAutoAdvance: true };
+  const engine = createClockEngine({ nowMs: 0, rawSettings });
+  engine.dispatch({ type: "pomodoroStart" }, 0);
+  const saved = engine.serializeState();
+  const minute = 60000;
+  assert.equal(engine.tick(6 * minute).snapshot.state.pomodoro.endAtMs, 7 * minute);
+  const { snapshot, effects } = engine.tick(29 * minute);
+  assert.equal(snapshot.state.pomodoro.phase, "longBreak");
+  assert.equal(snapshot.state.pomodoro.completedWorkSessions, 4);
+  assert.equal(snapshot.state.pomodoro.endAtMs, 32 * minute);
+  assert.equal(effects.filter(e => e.type === "showNotification").length, 1);
+  const restored = createClockEngine({ rawSettings }).hydrateState(saved, 29 * minute);
+  assert.equal(restored.snapshot.state.pomodoro.status, "idle");
+  assert.equal(restored.snapshot.ringingAlerts.length, 0);
+});
