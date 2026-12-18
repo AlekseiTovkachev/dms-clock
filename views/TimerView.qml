@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Common
+import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
 
 Item {
@@ -82,13 +83,24 @@ Item {
         return daemon.formatTimerDuration(rem, timer.durationMs >= 3600000);
     }
 
-    function timerProgressValue(timer, rev) {
-        void rev;
+    // Sample the same deadline as the daemon, without easing each tick separately.
+    property real frameTime: Date.now()
+    FrameAnimation {
+        id: frames
+        running: root.live && root.visible && !DC.Style.reduceMotion
+                 && DC.Style.currentAnimationSpeed !== DC.Style.AnimationSpeed.None
+                 && root.timers.some(timer => timer.status === "running")
+        onTriggered: root.frameTime = Date.now()
+    }
+
+    function timerProgressValue(timer) {
         if (!timer || !daemon)
             return 0;
         if (timer.status === "ringing")
             return 1;
-        return daemon.getTimerProgress(timer, root.nowMs);
+        const now = timer.status === "running" && frames.running
+            ? Math.max(root.nowMs, root.frameTime) : root.nowMs;
+        return daemon.getTimerProgress(timer, now);
     }
 
     function timerStatusLabel(timer) {
@@ -500,11 +512,11 @@ Item {
             spacing: Theme.spacingM
 
             Repeater {
-                model: root.timers
+                model: root.timers.length
 
                 DCard {
                     id: timerCard
-                    required property var modelData
+                    readonly property var modelData: root.timers[index]
                     required property int index
 
                     readonly property bool isRinging: modelData.status === "ringing"
@@ -574,12 +586,12 @@ Item {
                             width: 116
                             height: 116
                             strokeWidth: 7
-                            value: root.timerProgressValue(timerCard.modelData, root.revision)
+                            value: root.timerProgressValue(timerCard.modelData)
                             ringColor: timerCard.isRinging
                                 ? Theme.error
                                 : (timerCard.isPaused ? Theme.secondary : Theme.primary)
                             trackColor: Theme.withAlpha(Theme.onSurface, 0.12)
-                            animated: root.live
+                            animated: false
 
                             NumericText {
                                 anchors.centerIn: parent

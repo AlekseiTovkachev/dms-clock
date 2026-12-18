@@ -25,7 +25,7 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \
         for i in {1..100}; do
             for socket in wayland-*; do
                 if [[ -S $socket ]]; then
-                    WAYLAND_DISPLAY=$socket qs -p "$PWD/shell/shell.qml"
+                    CLOCK_TEST_DIR="$PWD/shell/Clock" WAYLAND_DISPLAY=$socket qs -p "$PWD/shell/shell.qml"
                     exit
                 fi
             done
@@ -34,4 +34,5 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \
         cat sway.log
         exit 1
     ' >log 2>&1 || { cat log; exit 1; }
+if grep -E "TimerView.qml.*(TypeError|ReferenceError)" log; then exit 1; fi
 grep 'SURFACES PASS' log || { cat log; exit 1; }

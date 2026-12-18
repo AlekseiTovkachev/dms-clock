@@ -3,12 +3,24 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Services
+import qs.Modules.Settings.Widgets
 import qs.Clock
 import qs.Clock.views
 
 ShellRoot {
     property alias clockDaemon: daemon
     ClockDaemon { id: daemon; pluginId: "dmsClock" }
+    PluginSettingsHost {
+        id: settingsHost
+        width: 720
+        settingsPath: Quickshell.env("CLOCK_TEST_DIR") + "/ClockSettings.qml"
+    }
+    property int progressChanges: 0
+    Connections {
+        target: steps.firstRing ?? null
+        ignoreUnknownSignals: true
+        function onValueChanged() { progressChanges++ }
+    }
     TestEvent { id: input }
     // Capture the request at the host boundary without launching a dashboard.
     QtObject {
@@ -22,6 +34,7 @@ ShellRoot {
         visible: true
         width: 800
         height: 600
+        TimerView { id: countdown; daemon: clockDaemon; live: true; width: 350; y: 300 }
         AlarmView { id: alarms; daemon: clockDaemon; x: 370; width: 425 }
         ClockDashCard { id: card; pluginId: "dmsClock"; width: 360; height: 192 }
         ClockBarWidget { id: bar; popoutService: host; pluginId: "dmsClock"; y: 220; parentScreen: Quickshell.screens[0] }
@@ -51,17 +64,24 @@ ShellRoot {
         if (!condition) throw Error(message)
     }
     Timer {
+        id: steps
         interval: 450
         running: true
         repeat: true
+        property var firstRing
         property int step: 0
         property real endTime
+        property real pausedValue
         onTriggered: {
             try {
                 const timer = daemon.timers[0]
                 const popup = bar.children.find(child => child.pluginContent)?.contentLoader.item
                 switch (step++) {
                 case 0:
+                    check(settingsHost.loaded, "DMS settings failed to load")
+                    firstRing = findItem(countdown, item => item.sweep !== undefined && item.strokeWidth === 7)
+                    check(firstRing, "Timer ring missing")
+                    progressChanges = 0
                     check(findItem(alarms, item => item.text === "Mon, Wed"), "Repeat schedule missing")
                     click(findItem(alarms, item => item.iconName === "edit"))
                     check(alarms.editorWeekdays.join(",") === "1,3", "Editor lost repeat schedule")
@@ -74,6 +94,8 @@ ShellRoot {
                     click(card)
                     break
                 case 1:
+                    check(firstRing && firstRing === findItem(countdown, item => item.sweep !== undefined && item.strokeWidth === 7), "Timer ring recreated on tick")
+                    check(progressChanges > 7, "Too few progress updates in 450ms: " + progressChanges)
                     check(daemon.activeSubTab === "timer", "Card navigation")
                     daemon.setActiveSubTab("alarm")
                     endTime = timer.endAtMs
@@ -82,8 +104,11 @@ ShellRoot {
                 case 2:
                     check(timer.endAtMs === endTime + 60000, "Card add minute")
                     click(findButton(card, "Pause"))
+                    check(firstRing, "Timer ring recreated on pause")
+                    pausedValue = firstRing.value
                     break
                 case 3:
+                    check(firstRing.value === pausedValue, "Timer ring moved while paused")
                     check(timer.status === "paused" && !bar.effectiveVisible, "Card pause and auto-hide")
                     click(findButton(card, "Resume"))
                     break
@@ -133,6 +158,10 @@ ShellRoot {
                     break
                 case 14:
                     check(timer.status === "running" && !bar.effectiveVisible, "Hidden while running")
+                    daemon.deleteTimer(timer.id)
+                    break
+                case 15:
+                    check(!findItem(countdown, item => item.sweep !== undefined), "Deleted ring still visible")
                     console.log("SURFACES PASS")
                     Qt.quit()
                 }

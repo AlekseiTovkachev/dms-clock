@@ -21,6 +21,10 @@ The card and pill prioritize ringing alerts, the shortest running timer, Pomodor
 
 In plugin settings, choose the time format, visible tabs, alarm snooze and grace periods, timer overtime, focus and break lengths, and DND behavior. Each alert mode has sound and notification settings with a preview button.
 
+### If the pill or settings are missing
+
+Add **DMS Clock** to each DankBar layout where you want it to appear. The visibility setting controls a widget already placed on a bar. With a running timer, use `dms ipc call widget visibility dmsClock` to check the focused screen. If settings fail to load after updating the plugin, restart DMS to refresh cached QML components.
+
 ## IPC
 
 Use `dms ipc call dmsClock` followed by a command below. Quickshell requires a fixed argument count. Pass `""` for an omitted label or the current tab.
