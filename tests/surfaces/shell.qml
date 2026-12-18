@@ -33,7 +33,7 @@ ShellRoot {
     Window {
         visible: true
         width: 800
-        height: 600
+        height: 860
         TimerView { id: countdown; daemon: clockDaemon; live: true; width: 350; y: 300 }
         AlarmView { id: alarms; daemon: clockDaemon; x: 370; width: 425 }
         ClockDashCard { id: card; pluginId: "dmsClock"; width: 360; height: 192 }
@@ -162,6 +162,26 @@ ShellRoot {
                     break
                 case 15:
                     check(!findItem(countdown, item => item.sweep !== undefined), "Deleted ring still visible")
+                    check(!findItem(countdown, item => item.iconName === "edit"), "Preset edits should be hidden")
+                    click(findItem(countdown, item => item.iconName === "tune"))
+                    break
+                case 16:
+                    check(findButton(countdown, "Add preset"), "Preset management missing")
+                    click(findButton(countdown, "Done"))
+                    break
+                case 17:
+                    click(findButton(countdown, "Start"))
+                    break
+                case 18:
+                    check(timer.durationMs === 300000 && !countdown.showCreator, "Starting should collapse the picker")
+                    click(findButton(countdown, "Add timer"))
+                    break
+                case 19:
+                    click(findButton(countdown, "1 min"))
+                    break
+                case 20:
+                    check(daemon.timers.length === 2 && daemon.timers[1].durationMs === 60000, "Concurrent preset timer")
+                    check(!countdown.showCreator, "Preset should collapse the picker")
                     console.log("SURFACES PASS")
                     Qt.quit()
                 }
