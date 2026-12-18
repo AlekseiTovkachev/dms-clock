@@ -1,3 +1,4 @@
+import { selectPrimaryAlert } from "./alerts.mjs";
 import { formatOvertimeDuration, formatTimerDuration, getTimerOvertimeMs, getTimerProgress, getTimerRemainingMs, parseTimerDurationMs, } from "./timers.mjs";
 import { formatStopwatchDuration, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
 import { getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
@@ -78,40 +79,6 @@ function parseIpcTimerDurationMs(raw) {
         };
     }
     return { durationMs: durationMs, error: null };
-}
-function getAlertPriorityRank(sourceType) {
-    if (sourceType === "alarm") {
-        return 0;
-    }
-    if (sourceType === "timer") {
-        return 1;
-    }
-    return 2;
-}
-function selectPrimaryAlert(alerts, sourceFilter) {
-    let best = null;
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (!alert) {
-            continue;
-        }
-        if (sourceFilter && alert.sourceType !== sourceFilter) {
-            continue;
-        }
-        if (!best) {
-            best = alert;
-            continue;
-        }
-        const rankDiff = getAlertPriorityRank(alert.sourceType) - getAlertPriorityRank(best.sourceType);
-        if (rankDiff < 0) {
-            best = alert;
-            continue;
-        }
-        if (rankDiff === 0 && alert.startedAtMs < best.startedAtMs) {
-            best = alert;
-        }
-    }
-    return best;
 }
 function errorResult(engine, nowMs, message) {
     return {

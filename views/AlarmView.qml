@@ -132,24 +132,14 @@ Item {
     function saveEditor() {
         if (!daemon)
             return;
-        if (editingAlarmId) {
-            daemon.updateAlarm(
-                editingAlarmId,
-                editorHour,
-                editorMinute,
-                editorLabelField.text,
-                editorWeekdays,
-                true
-            );
-        } else {
-            daemon.addAlarm(
-                editorHour,
-                editorMinute,
-                editorLabelField.text,
-                editorWeekdays,
-                true
-            );
-        }
+        daemon.saveAlarm({
+            id: editingAlarmId,
+            hour: editorHour,
+            minute: editorMinute,
+            label: editorLabelField.text,
+            weekdays: editorWeekdays,
+            enabled: true
+        });
         closeEditor();
     }
 

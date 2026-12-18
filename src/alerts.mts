@@ -161,7 +161,7 @@ export function buildNotificationEffect(alert: RingingAlert, dndActive: boolean)
   };
 }
 
-function getSourceAudioRank(sourceType: AlertSourceType): number {
+function getSourceRank(sourceType: AlertSourceType): number {
   if (sourceType === "alarm") {
     return 0;
   }
@@ -169,6 +169,24 @@ function getSourceAudioRank(sourceType: AlertSourceType): number {
     return 1;
   }
   return 2;
+}
+
+function compareAlerts(a: RingingAlert, b: RingingAlert): number {
+  return getSourceRank(a.sourceType) - getSourceRank(b.sourceType) ||
+    a.startedAtMs - b.startedAtMs ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+export function selectPrimaryAlert(
+  alerts: RingingAlert[],
+  sourceFilter?: AlertSourceType,
+): RingingAlert | null {
+  let best: RingingAlert | null = null;
+  for (const alert of alerts) {
+    if (sourceFilter && alert.sourceType !== sourceFilter) continue;
+    if (!best || compareAlerts(alert, best) < 0) best = alert;
+  }
+  return best;
 }
 
 function getRingModeAudioRank(ringMode: RingMode): number {
@@ -184,7 +202,7 @@ function getRingModeAudioRank(ringMode: RingMode): number {
 export function resolveAudioStream(
   alerts: RingingAlert[],
   dndActive: boolean,
-  completedChimeIds: Record<string, boolean>,
+  completedChimeIds?: Record<string, boolean>,
   pomodoroAutoDndOwned?: boolean,
 ): AudioStreamState {
   let best: RingingAlert | null = null;
@@ -203,7 +221,7 @@ export function resolveAudioStream(
     ) {
       continue;
     }
-    if (alert.ringMode === "chime" && completedChimeIds[alert.id]) {
+    if (alert.ringMode === "chime" && (alert.chimeCompleted || completedChimeIds?.[alert.id] === true)) {
       continue;
     }
     if (!best) {
@@ -211,20 +229,7 @@ export function resolveAudioStream(
       continue;
     }
     const modeDiff = getRingModeAudioRank(alert.ringMode) - getRingModeAudioRank(best.ringMode);
-    if (modeDiff < 0) {
-      best = alert;
-      continue;
-    }
-    if (modeDiff > 0) {
-      continue;
-    }
-    const sourceDiff =
-      getSourceAudioRank(alert.sourceType) - getSourceAudioRank(best.sourceType);
-    if (sourceDiff < 0) {
-      best = alert;
-      continue;
-    }
-    if (sourceDiff === 0 && alert.startedAtMs < best.startedAtMs) {
+    if (modeDiff < 0 || (modeDiff === 0 && compareAlerts(alert, best) < 0)) {
       best = alert;
     }
   }

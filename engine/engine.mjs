@@ -63,7 +63,6 @@ export class ClockEngine {
             sound: SILENT_AUDIO_STREAM.sound,
             alertId: SILENT_AUDIO_STREAM.alertId,
         };
-        this._completedChimeIds = {};
         this._lastTimezoneBucket = getTimezoneRefreshBucket(this._nowMs);
         this._settings = normalizeSettings(opts.rawSettings);
         this._state =
@@ -77,7 +76,7 @@ export class ClockEngine {
     }
     _syncAudioEffect(effects, forceEmit) {
         const pomodoroAutoDndOwned = this._state.pomodoro.priorDndState === false;
-        const next = resolveAudioStream(this._state.activeAlerts, this._dndActive, this._completedChimeIds, pomodoroAutoDndOwned);
+        const next = resolveAudioStream(this._state.activeAlerts, this._dndActive, undefined, pomodoroAutoDndOwned);
         if (forceEmit || !areAudioStreamsEqual(this._lastAudioStream, next)) {
             this._lastAudioStream = next;
             effects.push({
@@ -126,7 +125,6 @@ export class ClockEngine {
         if (!removed) {
             return null;
         }
-        delete this._completedChimeIds[removed.id];
         effects.push({ type: "dismissNotification", alertId: removed.id });
         if (resetSource) {
             if (removed.sourceType === "timer") {
@@ -217,7 +215,6 @@ export class ClockEngine {
         const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
         this._nowMs = effectiveNow;
         this._lastTimezoneBucket = getTimezoneRefreshBucket(effectiveNow);
-        this._completedChimeIds = {};
         this._lastAudioStream = {
             playing: SILENT_AUDIO_STREAM.playing,
             mode: SILENT_AUDIO_STREAM.mode,
@@ -232,32 +229,6 @@ export class ClockEngine {
             effects.push({ type: "refreshTimezones", ianas: ianas });
         }
         // 1. Auto-stop any persisted alerts whose safety timeout already elapsed while offline
-        const pomodoroResult = completePomodoroIfExpired(this._state.pomodoro, this._settings, effectiveNow);
-        if (pomodoroResult.completed) {
-            mutated = true;
-            this._state.pomodoro = pomodoroResult.state;
-            this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
-            if (pomodoroResult.completedPhase === "work") {
-                // Restore prior DND before enqueuing Work-complete notification/chime
-                this._reconcilePomodoroDnd(effects);
-                this._enqueueAlert({
-                    sourceType: "pomodoro",
-                    sourceId: POMODORO_SOURCE_ID,
-                    label: pomodoroResult.completionLabel,
-                    startedAtMs: pomodoroResult.completedAtMs,
-                }, effects, effectiveNow);
-            }
-            else {
-                // Enqueue Break-complete notification under Break's DND state, then apply Work auto-DND if auto-advanced
-                this._enqueueAlert({
-                    sourceType: "pomodoro",
-                    sourceId: POMODORO_SOURCE_ID,
-                    label: pomodoroResult.completionLabel,
-                    startedAtMs: pomodoroResult.completedAtMs,
-                }, effects, effectiveNow);
-                this._reconcilePomodoroDnd(effects);
-            }
-        }
         const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
         for (let i = 0; i < expiredAlerts.length; i++) {
             const alert = expiredAlerts[i];
@@ -435,9 +406,7 @@ export class ClockEngine {
         if (currentBucket !== this._lastTimezoneBucket) {
             this._lastTimezoneBucket = currentBucket;
             const ianas = collectUniqueIanas(this._state.worldClocks);
-            if (ianas.length > 0) {
-                effects.push({ type: "refreshTimezones", ianas: ianas });
-            }
+            effects.push({ type: "refreshTimezones", ianas });
         }
         const expiredTimers = collectExpiredRunningTimers(this._state.timers, effectiveNow);
         for (let i = 0; i < expiredTimers.length; i++) {
@@ -698,8 +667,10 @@ export class ClockEngine {
                 break;
             }
             case "alertChimeFinished": {
-                if (findAlertIndexById(this._state.activeAlerts, command.alertId) !== -1) {
-                    this._completedChimeIds[command.alertId] = true;
+                const alert = this._state.activeAlerts.find((a) => a.id === command.alertId);
+                if (alert && alert.ringMode === "chime" && !alert.chimeCompleted) {
+                    alert.chimeCompleted = true;
+                    effects.push({ type: "persistState", state: this.serializeState() });
                     this._syncAudioEffect(effects, false);
                 }
                 break;

@@ -112,7 +112,7 @@ export function buildNotificationEffect(alert, dndActive) {
         actions: getAlertNotificationActions(alert),
     };
 }
-function getSourceAudioRank(sourceType) {
+function getSourceRank(sourceType) {
     if (sourceType === "alarm") {
         return 0;
     }
@@ -120,6 +120,21 @@ function getSourceAudioRank(sourceType) {
         return 1;
     }
     return 2;
+}
+function compareAlerts(a, b) {
+    return getSourceRank(a.sourceType) - getSourceRank(b.sourceType) ||
+        a.startedAtMs - b.startedAtMs ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+export function selectPrimaryAlert(alerts, sourceFilter) {
+    let best = null;
+    for (const alert of alerts) {
+        if (sourceFilter && alert.sourceType !== sourceFilter)
+            continue;
+        if (!best || compareAlerts(alert, best) < 0)
+            best = alert;
+    }
+    return best;
 }
 function getRingModeAudioRank(ringMode) {
     if (ringMode === "loop") {
@@ -145,7 +160,7 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodor
             !(pomodoroAutoDndOwned === true && alert.sourceType === "pomodoro")) {
             continue;
         }
-        if (alert.ringMode === "chime" && completedChimeIds[alert.id]) {
+        if (alert.ringMode === "chime" && (alert.chimeCompleted || (completedChimeIds === null || completedChimeIds === void 0 ? void 0 : completedChimeIds[alert.id]) === true)) {
             continue;
         }
         if (!best) {
@@ -153,19 +168,7 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodor
             continue;
         }
         const modeDiff = getRingModeAudioRank(alert.ringMode) - getRingModeAudioRank(best.ringMode);
-        if (modeDiff < 0) {
-            best = alert;
-            continue;
-        }
-        if (modeDiff > 0) {
-            continue;
-        }
-        const sourceDiff = getSourceAudioRank(alert.sourceType) - getSourceAudioRank(best.sourceType);
-        if (sourceDiff < 0) {
-            best = alert;
-            continue;
-        }
-        if (sourceDiff === 0 && alert.startedAtMs < best.startedAtMs) {
+        if (modeDiff < 0 || (modeDiff === 0 && compareAlerts(alert, best) < 0)) {
             best = alert;
         }
     }

@@ -1,4 +1,5 @@
 import QtQuick
+import "./components"
 import Quickshell
 import Quickshell.Io
 import qs.Common
@@ -30,14 +31,11 @@ QtObject {
     property var _activeAudioProcess: null
 
     // Settings sound preview state (isolated from active alert audio stream)
-    property bool previewPlaying: false
-    property string previewSoundPath: ""
-    property int _previewPlaybackGen: 0
-    property bool _previewUsingFallbackPlayer: false
-    property bool _previewUsingFallbackSound: false
-    property var _activePreviewProcess: null
+    readonly property SoundPreview preview: SoundPreview {}
+    readonly property bool previewPlaying: preview.playing
+    readonly property string previewSoundPath: preview.path
 
-    // Active interactive notification processes keyed by alertId
+    // Permanent notifications outlive the notify process when actions are disabled
     property var _activeNotifications: ({})
 
     readonly property string _defaultSoundPath: "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
@@ -183,53 +181,11 @@ QtObject {
     }
 
     function stopTestSound() {
-        _previewPlaybackGen += 1;
-        previewPlaying = false;
-        previewSoundPath = "";
-        _previewUsingFallbackPlayer = false;
-        _previewUsingFallbackSound = false;
-        if (_activePreviewProcess) {
-            const proc = _activePreviewProcess;
-            _activePreviewProcess = null;
-            proc.running = false;
-        }
-    }
-
-    function _launchPreviewPlayback() {
-        if (!previewPlaying || !previewSoundPath)
-            return;
-        if (_activePreviewProcess) {
-            const prev = _activePreviewProcess;
-            _activePreviewProcess = null;
-            prev.running = false;
-        }
-        const soundPath = _previewUsingFallbackSound ? _defaultSoundPath : previewSoundPath;
-        const player = _previewUsingFallbackPlayer ? "paplay" : "pw-play";
-        _previewPlaybackGen += 1;
-        const proc = _previewAudioProcessComponent.createObject(root, {
-            playbackGen: _previewPlaybackGen,
-            command: [player, soundPath]
-        });
-        if (!proc) {
-            previewPlaying = false;
-            return;
-        }
-        _activePreviewProcess = proc;
-        proc.running = true;
+        preview.stop();
     }
 
     function testSound(modeOrPath) {
-        const resolved = ClockEngineMod.resolveTestSoundPath(
-            modeOrPath || "alarm",
-            root.settings
-        );
-        stopTestSound();
-        previewPlaying = true;
-        previewSoundPath = resolved;
-        _previewUsingFallbackPlayer = false;
-        _previewUsingFallbackSound = false;
-        _launchPreviewPlayback();
-        return resolved;
+        return preview.play(modeOrPath || "alarm", root.settings);
     }
 
     function _resolveNotificationIcon(alertId) {
@@ -311,7 +267,7 @@ QtObject {
         _activeNotifications[alertId] = {
             process: proc,
             notifId: 0,
-            dismissed: false
+            transient: isTransientNotice
         };
         proc.running = true;
     }
@@ -320,9 +276,9 @@ QtObject {
         const entry = _activeNotifications[alertId];
         if (!entry)
             return;
-        entry.dismissed = true;
         delete _activeNotifications[alertId];
-        if (entry.process) {
+        // Let a pending sender report its ID so we can close the notification.
+        if (entry.process && entry.notifId > 0) {
             entry.process.running = false;
         }
         if (entry.notifId > 0) {
@@ -336,7 +292,6 @@ QtObject {
             const key = keys[i];
             const entry = _activeNotifications[key];
             if (entry) {
-                entry.dismissed = true;
                 if (entry.notifId > 0)
                     _dismissSystemNotification(key, entry.notifId);
                 if (entry.process) {
@@ -435,32 +390,8 @@ QtObject {
     }
 
     // Alarm commands (#6)
-    function addAlarm(hour, minute, label, weekdays, enabled) {
-        const cmd = {
-            type: "addAlarm",
-            hour: hour,
-            minute: minute,
-            label: label || "",
-            weekdays: Array.isArray(weekdays) ? weekdays : []
-        };
-        if (enabled !== undefined)
-            cmd.enabled = enabled === true;
-        return dispatch(cmd);
-    }
-
-    function updateAlarm(id, hour, minute, label, weekdays, enabled) {
-        const cmd = { type: "updateAlarm", id: id };
-        if (hour !== undefined)
-            cmd.hour = hour;
-        if (minute !== undefined)
-            cmd.minute = minute;
-        if (label !== undefined)
-            cmd.label = label;
-        if (weekdays !== undefined)
-            cmd.weekdays = weekdays;
-        if (enabled !== undefined)
-            cmd.enabled = enabled === true;
-        return dispatch(cmd);
+    function saveAlarm(draft) {
+        return dispatch(Object.assign({}, draft, { type: draft.id ? "updateAlarm" : "addAlarm" }));
     }
 
     function toggleAlarm(id, enabled) {
@@ -918,57 +849,6 @@ QtObject {
         }
     }
 
-    readonly property Component _previewAudioProcessComponent: Component {
-        Process {
-            id: previewProc
-            property int playbackGen: 0
-            running: false
-
-            onExited: (exitCode, exitStatus) => {
-                if (root._activePreviewProcess === previewProc) {
-                    root._activePreviewProcess = null;
-                }
-                const isCurrent = previewProc.playbackGen === root._previewPlaybackGen;
-                previewProc.destroy();
-
-                if (!isCurrent || !root.previewPlaying)
-                    return;
-
-                if (exitCode !== 0) {
-                    if (!root._previewUsingFallbackPlayer) {
-                        root._previewUsingFallbackPlayer = true;
-                        root._launchPreviewPlayback();
-                        return;
-                    }
-                    if (!root._previewUsingFallbackSound && root.previewSoundPath !== root._defaultSoundPath) {
-                        root._previewUsingFallbackPlayer = false;
-                        root._previewUsingFallbackSound = true;
-                        ToastService.showWarning(
-                            I18n.trFor("dmsClock", "Could not play selected sound"),
-                            I18n.trFor("dmsClock", "Falling back to default alert sound"),
-                            "",
-                            "dmsClock"
-                        );
-                        root._launchPreviewPlayback();
-                        return;
-                    }
-                    root.previewPlaying = false;
-                    root.previewSoundPath = "";
-                    ToastService.showError(
-                        I18n.trFor("dmsClock", "Audio preview failed"),
-                        I18n.trFor("dmsClock", "Ensure pw-play or paplay is available"),
-                        "",
-                        "dmsClock"
-                    );
-                    return;
-                }
-
-                root.previewPlaying = false;
-                root.previewSoundPath = "";
-            }
-        }
-    }
-
     readonly property Component _notifyProcessComponent: Component {
         Process {
             id: notifyProc
@@ -982,14 +862,19 @@ QtObject {
                     if (!line)
                         return;
                     const entry = root._activeNotifications[notifyProc.alertId];
-                    if (!entry || entry.dismissed)
+                    if (!entry || entry.process !== notifyProc) {
+                        // Dismissed or replaced while notify was still starting.
+                        if (/^\d+$/.test(line)) {
+                            root._dismissSystemNotification(notifyProc.alertId, Number(line));
+                            notifyProc.running = false;
+                        }
                         return;
+                    }
                     if (/^\d+$/.test(line) && entry.notifId === 0) {
                         entry.notifId = parseInt(line, 10);
                         return;
                     }
                     if (line === "dismiss" || line === "addMinute" || line === "snooze") {
-                        entry.dismissed = true;
                         delete root._activeNotifications[notifyProc.alertId];
                         root.handleAlertAction(notifyProc.alertId, line);
                     }
@@ -999,7 +884,10 @@ QtObject {
             onExited: (exitCode, exitStatus) => {
                 const entry = root._activeNotifications[notifyProc.alertId];
                 if (entry && entry.process === notifyProc) {
-                    delete root._activeNotifications[notifyProc.alertId];
+                    if (entry.transient || !entry.notifId)
+                        delete root._activeNotifications[notifyProc.alertId];
+                    else
+                        entry.process = null;
                 }
                 notifyProc.destroy();
             }

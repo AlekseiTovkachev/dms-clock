@@ -1,4 +1,5 @@
 import QtQuick
+import "./components"
 import Quickshell.Io
 import qs.Common
 import qs.Services
@@ -19,18 +20,8 @@ PluginSettings {
 
     // Local preview tracking (used for per-mode button state and when daemon is not loaded)
     property string activePreviewMode: ""
-    property bool _localPreviewPlaying: false
-    property string _localPreviewPath: ""
-    property int _localPreviewGen: 0
-    property bool _localPreviewFallbackPlayer: false
-    property bool _localPreviewFallbackSound: false
-    property var _localPreviewProc: null
-
-    readonly property bool isPreviewPlaying: {
-        if (daemon && daemon.previewPlaying !== undefined)
-            return daemon.previewPlaying === true;
-        return _localPreviewPlaying;
-    }
+    readonly property SoundPreview localPreview: SoundPreview {}
+    readonly property bool isPreviewPlaying: daemon ? daemon.previewPlaying : localPreview.playing
 
     readonly property var sectionTabs: [
         { value: "all", label: I18n.trFor("dmsClock", "All"), icon: "tune" },
@@ -77,59 +68,16 @@ PluginSettings {
         if (daemon && typeof daemon.stopTestSound === "function") {
             daemon.stopTestSound();
         }
-        _stopLocalPreview();
-    }
-
-    function _stopLocalPreview() {
-        _localPreviewGen += 1;
-        _localPreviewPlaying = false;
-        _localPreviewPath = "";
-        _localPreviewFallbackPlayer = false;
-        _localPreviewFallbackSound = false;
-        if (_localPreviewProc) {
-            const proc = _localPreviewProc;
-            _localPreviewProc = null;
-            proc.running = false;
-        }
-    }
-
-    function _launchLocalPreview() {
-        if (!_localPreviewPlaying || !_localPreviewPath)
-            return;
-        if (_localPreviewProc) {
-            const prev = _localPreviewProc;
-            _localPreviewProc = null;
-            prev.running = false;
-        }
-        const defaultPath = SettingsMod.getDefaultSoundPath("alarm");
-        const soundPath = _localPreviewFallbackSound ? defaultPath : _localPreviewPath;
-        const player = _localPreviewFallbackPlayer ? "paplay" : "pw-play";
-        _localPreviewGen += 1;
-        const proc = localPreviewProcessComponent.createObject(root, {
-            playbackGen: _localPreviewGen,
-            command: [player, soundPath]
-        });
-        if (!proc) {
-            _localPreviewPlaying = false;
-            return;
-        }
-        _localPreviewProc = proc;
-        proc.running = true;
+        localPreview.stop();
     }
 
     function playSoundPreview(modeKey, resolvedPath) {
         const target = resolvedPath || modeKey || "alarm";
-        activePreviewMode = modeKey || "";
-        if (daemon && typeof daemon.testSound === "function") {
+        if (daemon)
             daemon.testSound(target);
-            return;
-        }
-        _stopLocalPreview();
-        _localPreviewPlaying = true;
-        _localPreviewPath = SettingsMod.resolveTestSoundPath(target, null);
-        _localPreviewFallbackPlayer = false;
-        _localPreviewFallbackSound = false;
-        _launchLocalPreview();
+        else
+            localPreview.play(target, null);
+        activePreviewMode = modeKey || "";
     }
 
     Component.onCompleted: {
@@ -137,7 +85,7 @@ PluginSettings {
     }
 
     Component.onDestruction: {
-        _stopLocalPreview();
+        localPreview.stop();
     }
 
     Process {
@@ -154,62 +102,6 @@ PluginSettings {
                 if (parsed.length > 0) {
                     root.discoveredSounds = parsed;
                 }
-            }
-        }
-    }
-
-    Component {
-        id: localPreviewProcessComponent
-
-        Process {
-            id: previewProc
-            property int playbackGen: 0
-            running: false
-
-            onExited: (exitCode, exitStatus) => {
-                if (root._localPreviewProc === previewProc) {
-                    root._localPreviewProc = null;
-                }
-                const isCurrent = previewProc.playbackGen === root._localPreviewGen;
-                previewProc.destroy();
-
-                if (!isCurrent || !root._localPreviewPlaying)
-                    return;
-
-                const defaultPath = SettingsMod.getDefaultSoundPath("alarm");
-                if (exitCode !== 0) {
-                    if (!root._localPreviewFallbackPlayer) {
-                        root._localPreviewFallbackPlayer = true;
-                        root._launchLocalPreview();
-                        return;
-                    }
-                    if (!root._localPreviewFallbackSound && root._localPreviewPath !== defaultPath) {
-                        root._localPreviewFallbackPlayer = false;
-                        root._localPreviewFallbackSound = true;
-                        ToastService.showWarning(
-                            I18n.trFor("dmsClock", "Could not play selected sound"),
-                            I18n.trFor("dmsClock", "Falling back to default alert sound"),
-                            "",
-                            "dmsClock"
-                        );
-                        root._launchLocalPreview();
-                        return;
-                    }
-                    root._localPreviewPlaying = false;
-                    root._localPreviewPath = "";
-                    root.activePreviewMode = "";
-                    ToastService.showError(
-                        I18n.trFor("dmsClock", "Audio preview failed"),
-                        I18n.trFor("dmsClock", "Ensure pw-play or paplay is available"),
-                        "",
-                        "dmsClock"
-                    );
-                    return;
-                }
-
-                root._localPreviewPlaying = false;
-                root._localPreviewPath = "";
-                root.activePreviewMode = "";
             }
         }
     }

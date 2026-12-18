@@ -1,5 +1,5 @@
+import { selectPrimaryAlert } from "./alerts.mjs";
 import type {
-  AlertSourceType,
   ClockSnapshot,
   EngineActionResult,
   EngineCommand,
@@ -9,7 +9,6 @@ import type {
   IpcStatusNextAlarm,
   IpcStatusPayload,
   IpcStatusTimer,
-  RingingAlert,
   SubTabId,
   WorldClockDisplay,
 } from "./types.mjs";
@@ -128,46 +127,6 @@ function parseIpcTimerDurationMs(raw: unknown): { durationMs: number | null; err
     };
   }
   return { durationMs: durationMs, error: null };
-}
-
-function getAlertPriorityRank(sourceType: AlertSourceType): number {
-  if (sourceType === "alarm") {
-    return 0;
-  }
-  if (sourceType === "timer") {
-    return 1;
-  }
-  return 2;
-}
-
-function selectPrimaryAlert(
-  alerts: RingingAlert[],
-  sourceFilter?: AlertSourceType,
-): RingingAlert | null {
-  let best: RingingAlert | null = null;
-  for (let i = 0; i < alerts.length; i++) {
-    const alert = alerts[i];
-    if (!alert) {
-      continue;
-    }
-    if (sourceFilter && alert.sourceType !== sourceFilter) {
-      continue;
-    }
-    if (!best) {
-      best = alert;
-      continue;
-    }
-    const rankDiff =
-      getAlertPriorityRank(alert.sourceType) - getAlertPriorityRank(best.sourceType);
-    if (rankDiff < 0) {
-      best = alert;
-      continue;
-    }
-    if (rankDiff === 0 && alert.startedAtMs < best.startedAtMs) {
-      best = alert;
-    }
-  }
-  return best;
 }
 
 function errorResult(

@@ -279,7 +279,7 @@ function sanitizeActiveAlerts(raw) {
         }
         const ringMode = item["ringMode"];
         const urgency = item["urgency"];
-        result.push({
+        const alert = {
             id: item["id"],
             sourceType: sourceType,
             sourceId: item["sourceId"],
@@ -291,7 +291,11 @@ function sanitizeActiveAlerts(raw) {
             urgency: urgency === "low" || urgency === "normal" || urgency === "critical" ? urgency : "normal",
             bypassDnd: item["bypassDnd"] === true,
             interactiveActions: item["interactiveActions"] !== false,
-        });
+        };
+        if (alert.ringMode === "chime" && item["chimeCompleted"] === true) {
+            alert.chimeCompleted = true;
+        }
+        result.push(alert);
     }
     return result;
 }

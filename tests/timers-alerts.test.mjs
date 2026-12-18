@@ -308,6 +308,11 @@ test("Alert Engine resolves per-mode Loop / Single chime / Silent policies, cust
   const stopAfterChime = chimeDoneRes.effects.find((e) => e.type === "syncAudio");
   assert.ok(stopAfterChime);
   assert.equal(stopAfterChime.playing, false);
+  const saved = chimeDoneRes.effects.find((e) => e.type === "persistState");
+  assert.ok(saved);
+  const restored = createClockEngine().hydrateState(saved.state, BASE_NOW + 8000);
+  assert.ok(restored.snapshot.ringingAlerts.some((a) => a.id === "a-pomo"));
+  assert.equal(restored.effects.some((e) => e.type === "syncAudio" && e.playing), false);
 });
 
 test("simultaneous ringing alerts coordinate a single audio stream, support Dismiss All, and respect safety auto-stop", () => {

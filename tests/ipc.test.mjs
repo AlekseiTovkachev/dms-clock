@@ -470,3 +470,15 @@ test("IPC status returns structured JSON summarizing ringing alerts, timers, sto
   assert.equal(overrideStatus.use24Hour, true);
   assert.doesNotMatch(overrideStatus.nextAlarm.displayTime, /(AM|PM)$/);
 });
+
+test("IPC dismiss and alarm-only snooze break simultaneous ties by ascending alert ID", () => {
+  for (const action of ["dismiss", "snooze"]) {
+    const activeAlerts = ["z", "a"].map((id) => ({
+      id, sourceType: "alarm", sourceId: id, startedAtMs: FIXED_NOW,
+    }));
+    const alarms = activeAlerts.map(({ id }) => ({ id, hour: 8, minute: 0, enabled: true }));
+    const engine = createClockEngine({ nowMs: FIXED_NOW, rawState: { schemaVersion: 1, alarms, activeAlerts } });
+    const result = engine.handleIpc(action, [], FIXED_NOW);
+    assert.deepEqual(result.snapshot.ringingAlerts.map((a) => a.id), ["z"], action);
+  }
+});

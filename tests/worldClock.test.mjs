@@ -467,3 +467,10 @@ test("buildBatchedTimezoneCommand constructs a safe single-process batched comma
   assert.equal(cmd[3], "_");
   assert.deepEqual(cmd.slice(4), ["America/New_York", "Asia/Tokyo"]);
 });
+
+test("hourly refresh probes the local zone even without saved cities", () => {
+  const now = Date.UTC(2026, 2, 8, 6, 59, 59);
+  const engine = createClockEngine({ nowMs: now });
+  assert.deepEqual(engine.tick(now + 1000).effects, [{ type: "refreshTimezones", ianas: [] }]);
+  assert.deepEqual(engine.tick(now + 2000).effects, []);
+});

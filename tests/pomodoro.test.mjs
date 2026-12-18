@@ -617,6 +617,7 @@ test("pomodoro persists phase, remaining timestamp, completed count, and pre-foc
     [{ type: "setDnd", enabled: false }],
   );
   assert.equal(hydB.snapshot.ringingAlerts.length, 1);
+  assert.equal(hydB.effects.filter((e) => e.type === "showNotification").length, 1);
   assert.equal(hydB.snapshot.ringingAlerts[0].sourceType, "pomodoro");
   assert.equal(
     hydB.effects.some((e) => e.type === "syncAudio" && e.playing && e.mode === "chime"),
@@ -636,6 +637,7 @@ test("pomodoro persists phase, remaining timestamp, completed count, and pre-foc
   assert.equal(hydC.snapshot.state.pomodoro.completedWorkSessions, 2);
   assert.equal(hydC.snapshot.state.pomodoro.priorDndState, null);
   assert.equal(hydC.snapshot.ringingAlerts.length, 0);
+  assert.equal(hydC.effects.some((e) => e.type === "showNotification"), false);
   assert.deepEqual(
     hydC.effects.filter((e) => e.type === "setDnd"),
     [{ type: "setDnd", enabled: false }],

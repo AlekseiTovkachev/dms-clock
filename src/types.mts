@@ -184,6 +184,7 @@ export interface RingingAlert {
   urgency: NotificationUrgency;
   bypassDnd: boolean;
   interactiveActions: boolean;
+  chimeCompleted?: boolean;
 }
 
 export interface ClockPersistedState {

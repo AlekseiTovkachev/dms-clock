@@ -1,3 +1,4 @@
+import { selectPrimaryAlert } from "./alerts.mjs";
 import { resolveVisibleSubTab } from "./settings.mjs";
 import { formatAlarmTime, formatNextRingPreview, getNextUpcomingAlarm, } from "./alarms.mjs";
 import { formatStopwatchDuration, getStopwatchElapsedMs } from "./stopwatch.mjs";
@@ -11,43 +12,6 @@ function formatShortLocalTime(localClock, use24Hour) {
         return hhmm;
     }
     return hhmm + " " + localClock.period;
-}
-function getAlertSourcePriority(sourceType) {
-    if (sourceType === "alarm") {
-        return 0;
-    }
-    if (sourceType === "timer") {
-        return 1;
-    }
-    return 2;
-}
-function selectPrimaryRingingAlert(alerts) {
-    let best = null;
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (!alert) {
-            continue;
-        }
-        if (!best) {
-            best = alert;
-            continue;
-        }
-        const rankDiff = getAlertSourcePriority(alert.sourceType) - getAlertSourcePriority(best.sourceType);
-        if (rankDiff < 0) {
-            best = alert;
-            continue;
-        }
-        if (rankDiff > 0) {
-            continue;
-        }
-        if (alert.startedAtMs < best.startedAtMs) {
-            best = alert;
-        }
-        else if (alert.startedAtMs === best.startedAtMs && alert.id < best.id) {
-            best = alert;
-        }
-    }
-    return best;
 }
 function findAlarmById(alarms, id) {
     for (let i = 0; i < alarms.length; i++) {
@@ -142,7 +106,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
         worldClocks: worldClocks,
     };
     // Tier 1: Ringing alert
-    const primaryAlert = selectPrimaryRingingAlert(state.activeAlerts);
+    const primaryAlert = selectPrimaryAlert(state.activeAlerts);
     if (primaryAlert) {
         const extraCount = state.activeAlerts.length - 1;
         let rawTargetSubTab = "alarm";
