@@ -130,7 +130,7 @@ function getRingModeAudioRank(ringMode) {
     }
     return 2;
 }
-export function resolveAudioStream(alerts, dndActive, completedChimeIds) {
+export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodoroAutoDndOwned) {
     let best = null;
     for (let i = 0; i < alerts.length; i++) {
         const alert = alerts[i];
@@ -140,7 +140,9 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds) {
         if (alert.ringMode === "silent") {
             continue;
         }
-        if (dndActive && !alert.bypassDnd) {
+        if (dndActive &&
+            !alert.bypassDnd &&
+            !(pomodoroAutoDndOwned === true && alert.sourceType === "pomodoro")) {
             continue;
         }
         if (alert.ringMode === "chime" && completedChimeIds[alert.id]) {

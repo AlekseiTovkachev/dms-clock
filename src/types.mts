@@ -324,7 +324,13 @@ export type EngineCommand =
   | { type: "stopwatchToggle" }
   | { type: "stopwatchLap" }
   | { type: "stopwatchReset" }
-  | { type: "stopwatchCopyLaps" };
+  | { type: "stopwatchCopyLaps" }
+  // Pomodoro (#7)
+  | { type: "pomodoroStart" }
+  | { type: "pomodoroPause" }
+  | { type: "pomodoroToggle" }
+  | { type: "pomodoroReset"; resetCycle?: boolean }
+  | { type: "pomodoroSkip" };
 
 export interface ClockSnapshot {
   nowMs: number;
