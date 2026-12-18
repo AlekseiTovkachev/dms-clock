@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
@@ -99,19 +100,21 @@ Item {
         onTriggered: root._displayNowMs = Date.now()
     }
 
-    Column {
+    ColumnLayout {
         id: layoutCol
-        width: parent.width
+        anchors.fill: parent
         spacing: Theme.spacingM
 
         DCard {
             id: heroCard
-            width: parent.width
+            Layout.fillHeight: true
+            Layout.fillWidth: true
             implicitHeight: heroCol.implicitHeight + pad * 2
             pad: Theme.spacingL
 
             Column {
                 id: heroCol
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 spacing: Theme.spacingM
 
@@ -199,7 +202,7 @@ Item {
 
         DCard {
             id: lapsCard
-            width: parent.width
+            Layout.fillWidth: true
             visible: root.lapCount > 0
             implicitHeight: visible ? lapsContainer.implicitHeight + pad * 2 : 0
             pad: Theme.spacingM

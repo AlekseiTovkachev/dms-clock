@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
@@ -111,17 +112,17 @@ DashTabComponent {
         return false;
     }
 
-    Column {
+    // DDash rounds the requested height to whole rows. Give the view the
+    // remaining space while keeping its natural height for the next resize.
+    ColumnLayout {
         id: mainColumn
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
+        anchors.fill: parent
         anchors.margins: Theme.spacingM
         spacing: Theme.spacingM
 
         DTabBar {
             id: subTabBar
-            width: parent.width
+            Layout.fillWidth: true
             model: root.subTabModel
             currentIndex: root.currentSubTabIndex
             equalWidthTabs: true
@@ -132,13 +133,15 @@ DashTabComponent {
 
         RingingBanner {
             id: ringingBanner
-            width: parent.width
+            Layout.fillWidth: true
             daemon: root.daemon
         }
 
         Loader {
             id: viewLoader
-            width: parent.width
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: item?.implicitHeight ?? 0
             source: root.currentViewSource
         }
 

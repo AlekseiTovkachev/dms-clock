@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
@@ -206,20 +207,22 @@ Item {
         onTriggered: root.nowMs = Date.now()
     }
 
-    Column {
+    ColumnLayout {
         id: mainColumn
-        width: parent.width
+        anchors.fill: parent
         spacing: Theme.spacingM
 
         // 1. Header / Next Upcoming Alarm Summary Card
         DCard {
             id: headerCard
-            width: parent.width
+            Layout.fillHeight: true
+            Layout.fillWidth: true
             implicitHeight: headerRow.implicitHeight + pad * 2
             pad: Theme.spacingM
 
             Item {
                 id: headerRow
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 implicitHeight: Math.max(headerLeftCol.implicitHeight, addAlarmBtn.implicitHeight)
 
@@ -291,7 +294,7 @@ Item {
         DCard {
             id: editorCard
             visible: root.editorOpen
-            width: parent.width
+            Layout.fillWidth: true
             implicitHeight: visible ? editorCol.implicitHeight + pad * 2 : 0
             pad: Theme.spacingM
 
@@ -545,13 +548,15 @@ Item {
         // 3. Empty state when no alarms exist
         DCard {
             id: emptyCard
+            Layout.fillHeight: true
             visible: root.alarms.length === 0 && !root.editorOpen
-            width: parent.width
+            Layout.fillWidth: true
             implicitHeight: visible ? emptyCol.implicitHeight + pad * 2 : 0
             pad: Theme.spacingXL
 
             Column {
                 id: emptyCol
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 spacing: Theme.spacingS
 
@@ -597,7 +602,7 @@ Item {
                 readonly property bool isSnoozed: modelData.snoozeUntilMs !== null && modelData.snoozeUntilMs !== undefined
                 readonly property bool isActiveVisual: modelData.enabled || isSnoozed || isRinging
 
-                width: mainColumn.width
+                Layout.fillWidth: true
                 implicitHeight: alarmRowItem.implicitHeight + pad * 2
                 pad: Theme.spacingM
 

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
@@ -158,21 +159,23 @@ Item {
         onTriggered: root._displayNowMs = Date.now()
     }
 
-    Column {
+    ColumnLayout {
         id: layoutCol
-        width: parent.width
+        anchors.fill: parent
         spacing: Theme.spacingM
 
         // Hero Focus Card
         DCard {
             id: heroCard
-            width: parent.width
+            Layout.fillHeight: true
+            Layout.fillWidth: true
             implicitHeight: heroCol.implicitHeight + pad * 2
             pad: Theme.spacingL
             border.color: root.isRinging ? Theme.error : Theme.outlineVariant
 
             Column {
                 id: heroCol
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 spacing: Theme.spacingM
 
@@ -351,7 +354,7 @@ Item {
         // Cycle Schedule & Active Options Summary Card
         DCard {
             id: summaryCard
-            width: parent.width
+            Layout.fillWidth: true
             implicitHeight: summaryFlow.implicitHeight + pad * 2
             pad: Theme.spacingM
 

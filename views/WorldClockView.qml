@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
@@ -102,20 +103,22 @@ Item {
         onTriggered: root.nowMs = Date.now()
     }
 
-    Column {
+    ColumnLayout {
         id: mainColumn
-        width: parent.width
+        anchors.fill: parent
         spacing: Theme.spacingM
 
         // Local Live Clock Header Card
         DCard {
             id: localCard
-            width: parent.width
+            Layout.fillHeight: true
+            Layout.fillWidth: true
             pad: Theme.spacingL
             implicitHeight: localRow.implicitHeight + pad * 2
 
             Item {
                 id: localRow
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 implicitHeight: Math.max(localLeftCol.implicitHeight, addCityBtn.implicitHeight)
 
@@ -210,7 +213,7 @@ Item {
         DCard {
             id: pickerCard
             visible: root.pickerOpen
-            width: parent.width
+            Layout.fillWidth: true
             pad: Theme.spacingM
             implicitHeight: visible ? pickerCol.implicitHeight + pad * 2 : 0
 
@@ -331,13 +334,15 @@ Item {
         // Empty State when no cities added yet
         DCard {
             id: emptyCard
+            Layout.fillHeight: true
             visible: root.cityDisplays.length === 0 && !root.pickerOpen
-            width: parent.width
+            Layout.fillWidth: true
             pad: Theme.spacingL
             implicitHeight: visible ? emptyCol.implicitHeight + pad * 2 : 0
 
             Column {
                 id: emptyCol
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 spacing: Theme.spacingS
 
@@ -369,7 +374,7 @@ Item {
         Column {
             id: cityListCol
             visible: root.cityDisplays.length > 0
-            width: parent.width
+            Layout.fillWidth: true
             spacing: Theme.spacingS
 
             Repeater {

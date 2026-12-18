@@ -3,6 +3,8 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Services
+import qs.Common
+import qs.Modules.DDash
 import qs.Modules.Settings.Widgets
 import qs.Clock
 import qs.Clock.views
@@ -21,6 +23,29 @@ ShellRoot {
         ignoreUnknownSignals: true
         function onValueChanged() { progressChanges++ }
     }
+    Window {
+        id: dashWindow
+        width: 800
+        height: 860
+        ClockDashTab {
+            id: tab
+            pluginId: "dmsClock"
+            width: parent.width
+            height: DashMetrics.heightForRows(DashMetrics.rowsForHeight(implicitHeight))
+        }
+    }
+
+    function checkBottomGap() {
+        const loader = findItem(tab, item => item.item?.daemon === daemon && item.source !== undefined)
+        check(loader, "Missing Clock view")
+        const layout = loader.item.children[0]
+        const bottom = Math.max(...Array.from(layout.children)
+            .filter(child => child.visible && child.height > 0)
+            .map(child => child.mapToItem(tab, 0, child.height).y))
+        const gap = tab.height - bottom
+        check(Math.abs(gap - Theme.spacingM) <= 1, tab.currentSubTab + " bottom gap " + gap)
+    }
+
     TestEvent { id: input }
     // Capture the request at the host boundary without launching a dashboard.
     QtObject {
@@ -71,6 +96,7 @@ ShellRoot {
         property var firstRing
         property int step: 0
         property real endTime
+        property real emptyStopwatchHeight
         property real pausedValue
         onTriggered: {
             try {
@@ -182,6 +208,39 @@ ShellRoot {
                 case 20:
                     check(daemon.timers.length === 2 && daemon.timers[1].durationMs === 60000, "Concurrent preset timer")
                     check(!countdown.showCreator, "Preset should collapse the picker")
+                    daemon.deleteTimer(timer.id)
+                    daemon.deleteTimer(daemon.timers[0].id)
+                    daemon.deleteAlarm(daemon.alarms[0].id)
+                    dashWindow.visible = true
+                    tab.selectSubTabByIndex(0)
+                    break
+                case 21:
+                case 22:
+                case 23:
+                case 24:
+                case 25:
+                    check(tab.currentSubTabIndex === step - 22, "Wrong sub-tab")
+                    checkBottomGap()
+                    if (tab.currentSubTab === "stopwatch")
+                        emptyStopwatchHeight = tab.height
+                    if (step < 26) {
+                        tab.selectSubTabByIndex(step - 21)
+                        break
+                    }
+                    daemon.setActiveSubTab("stopwatch")
+                    daemon.stopwatchStart()
+                    break
+                case 26:
+                    daemon.stopwatchLap()
+                    break
+                case 27:
+                    check(tab.height > emptyStopwatchHeight, "Laps did not expand the panel")
+                    checkBottomGap()
+                    daemon.stopwatchReset()
+                    break
+                case 28:
+                    check(tab.height === emptyStopwatchHeight, "Panel did not shrink after reset")
+                    checkBottomGap()
                     console.log("SURFACES PASS")
                     Qt.quit()
                 }

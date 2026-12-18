@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
@@ -179,20 +180,22 @@ Item {
         font.pixelSize: 32
     }
 
-    Column {
+    ColumnLayout {
         id: mainColumn
-        width: parent.width
+        anchors.fill: parent
         spacing: Theme.spacingM
 
         DCard {
             id: creatorCard
+            Layout.fillHeight: true
             visible: root.showCreator
-            width: parent.width
+            Layout.fillWidth: true
             implicitHeight: creator.implicitHeight + pad * 2
             pad: Theme.spacingL
 
             Column {
                 id: creator
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 spacing: Theme.spacingL
 
@@ -424,19 +427,21 @@ Item {
 
         DButton {
             visible: root.timers.length > 0 && root.addingTimer && !root.managingPresets
-            anchors.horizontalCenter: parent.horizontalCenter
+            Layout.alignment: Qt.AlignHCenter
             text: I18n.trFor("dmsClock", "Cancel")
             variant: "text"
             buttonHeight: Theme.buttonHeightS
             onClicked: root.closeCreator()
         }
 
-        Grid {
+        GridLayout {
             id: timersGrid
+            Layout.fillHeight: true
             visible: root.timers.length > 0
-            width: parent.width
+            Layout.fillWidth: true
             columns: root.timers.length > 1 && width >= 580 ? 2 : 1
-            spacing: Theme.spacingM
+            columnSpacing: Theme.spacingM
+            rowSpacing: Theme.spacingM
 
             Repeater {
                 model: root.timers.length
@@ -450,15 +455,16 @@ Item {
                     readonly property bool isRunning: modelData.status === "running"
                     readonly property bool isPaused: modelData.status === "paused"
 
-                    width: timersGrid.columns > 1
-                        ? Math.floor((timersGrid.width - timersGrid.spacing) / 2)
-                        : timersGrid.width
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
                     implicitHeight: timerCardCol.implicitHeight + pad * 2
                     pad: Theme.spacingL
                     border.color: isRinging ? Theme.error : Theme.outlineVariant
 
                     Column {
                         id: timerCardCol
+                        anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
                         spacing: Theme.spacingL
 
@@ -570,7 +576,7 @@ Item {
 
         DButton {
             visible: !root.showCreator
-            anchors.horizontalCenter: parent.horizontalCenter
+            Layout.alignment: Qt.AlignHCenter
             text: I18n.trFor("dmsClock", "Add timer")
             iconName: "add"
             variant: "text"
