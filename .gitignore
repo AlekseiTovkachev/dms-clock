@@ -1,0 +1,7 @@
+*.qmlc
+*.jsc
+*.swp
+*~
+.DS_Store
+.vscode/
+.idea/
