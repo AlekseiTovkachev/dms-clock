@@ -6,6 +6,7 @@ import qs.Common
 import qs.Services
 import "./engine/engine.mjs" as ClockEngineMod
 import "./engine/notifications.mjs" as NotificationsMod
+import "./engine/worldClockWeather.mjs" as WeatherMod
 
 QtObject {
     id: root
@@ -50,10 +51,24 @@ QtObject {
     property string localTimezoneIana: ""
     property var worldClockWeather: ({})
     property int weatherRevision: 0
-    property var _weatherQueue: []
-    property var _weatherRequestId: null
-    property int _weatherSerial: 0
-    readonly property int _weatherTtlMs: 900000
+    property var _weather: null
+    readonly property int weatherTtlMs: WeatherMod.WEATHER_TTL_MS
+    readonly property var formattedCityWeather: {
+        void weatherRevision;
+        void SettingsData.useFahrenheit;
+        if (!SettingsData.weatherEnabled || !worldClockWeather)
+            return ({});
+        const out = {};
+        for (const [k, entry] of Object.entries(worldClockWeather)) {
+            if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
+                continue;
+            out[k] = {
+                icon: typeof WeatherService !== "undefined" ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay) : "cloud",
+                temp: typeof WeatherService !== "undefined" ? WeatherService.formatTemp(entry.tempC, true, true) : Math.round(entry.tempC) + "°"
+            };
+        }
+        return out;
+    }
     property bool _timezoneRefreshBusy: false
     property var _pendingTimezoneIanas: null
     property bool _localTimezoneProbed: false
@@ -229,22 +244,8 @@ QtObject {
     function dismissAllAlerts() { return dispatch({ type: "dismissAllAlerts" }); }
     function handleAlertAction(alertId, action) { return dispatch({ type: "handleAlertAction", alertId: alertId, action: action }); }
 
-    function addWorldClock(catalogId) {
-        const res = dispatch({ type: "addWorldClock", catalogId: catalogId });
-        refreshWorldClockWeather(false);
-        return res;
-    }
-
-    function removeWorldClock(id) {
-        const res = dispatch({ type: "removeWorldClock", id: id });
-        if (id && root.worldClockWeather?.[id]) {
-            const next = Object.assign({}, root.worldClockWeather);
-            delete next[id];
-            root.worldClockWeather = next;
-            root.weatherRevision += 1;
-        }
-        return res;
-    }
+    function addWorldClock(catalogId) { return dispatch({ type: "addWorldClock", catalogId: catalogId }); }
+    function removeWorldClock(id) { return dispatch({ type: "removeWorldClock", id: id }); }
 
     function _canFetchWeather() {
         return SettingsData.weatherEnabled
@@ -253,102 +254,28 @@ QtObject {
             && DMSService.capabilities.includes("weather");
     }
 
-    function cancelCityWeatherFetch() {
-        root._weatherSerial += 1;
-        root._weatherQueue = [];
-        if (root._weatherRequestId !== null) {
-            if (typeof DMSService !== "undefined" && typeof DMSService.cancelRequest === "function")
-                DMSService.cancelRequest(root._weatherRequestId);
-            root._weatherRequestId = null;
-        }
+    function _ensureWeather() {
+        if (_weather)
+            return _weather;
+        _weather = WeatherMod.createWorldClockWeatherCoordinator({
+            canFetch: () => root._canFetchWeather(),
+            getProviders: () => (typeof WeatherService !== "undefined" && Array.isArray(WeatherService.enabledProviders))
+                ? WeatherService.enabledProviders
+                : [],
+            sendRequest: (params, onResponse) => DMSService.sendRequest("weather.get", params, onResponse, 20000) ?? null,
+            cancelRequest: id => {
+                if (typeof DMSService !== "undefined" && typeof DMSService.cancelRequest === "function")
+                    DMSService.cancelRequest(id);
+            }
+        }, cache => {
+            root.worldClockWeather = cache;
+            root.weatherRevision += 1;
+        });
+        return _weather;
     }
 
     function refreshWorldClockWeather(force) {
-        if (!_canFetchWeather())
-            return;
-
-        const list = root.worldClocks || [];
-        const activeIds = new Set(list.map(c => c?.id).filter(Boolean));
-        const existing = root.worldClockWeather || {};
-        const cleaned = {};
-        let pruned = false;
-        for (const [k, v] of Object.entries(existing)) {
-            if (activeIds.has(k))
-                cleaned[k] = v;
-            else
-                pruned = true;
-        }
-        if (pruned) {
-            root.worldClockWeather = cleaned;
-            root.weatherRevision += 1;
-        }
-
-        const now = Date.now();
-        if (force)
-            cancelCityWeatherFetch();
-        const queue = force ? [] : (root._weatherQueue || []).slice();
-        const queued = new Set(queue.map(item => item.id));
-
-        for (const city of list) {
-            if (!city?.id || queued.has(city.id))
-                continue;
-            const cached = cleaned[city.id];
-            if (!force && cached && (now - cached.fetchedAtMs) < root._weatherTtlMs)
-                continue;
-            const coords = ClockEngineMod.findCityCoordinates(city.id, city.iana);
-            if (!coords)
-                continue;
-            queue.push({ id: city.id, lat: coords.lat, lon: coords.lon });
-            queued.add(city.id);
-        }
-
-        root._weatherQueue = queue;
-        if (root._weatherRequestId === null && queue.length > 0)
-            _drainWeatherQueue();
-    }
-
-    function _drainWeatherQueue() {
-        if (!_canFetchWeather()) {
-            root._weatherQueue = [];
-            root._weatherRequestId = null;
-            return;
-        }
-        const queue = (root._weatherQueue || []).slice();
-        if (queue.length === 0) {
-            root._weatherRequestId = null;
-            return;
-        }
-        const item = queue.shift();
-        root._weatherQueue = queue;
-        const token = ++root._weatherSerial;
-        const providers = typeof WeatherService !== "undefined" && Array.isArray(WeatherService.enabledProviders)
-            ? WeatherService.enabledProviders
-            : [];
-        root._weatherRequestId = DMSService.sendRequest("weather.get", {
-            latitude: item.lat,
-            longitude: item.lon,
-            providers: providers
-        }, response => {
-            if (token !== root._weatherSerial)
-                return;
-            root._weatherRequestId = null;
-            const cur = response && !response.error ? response.result?.forecast?.current : null;
-            if (cur && typeof cur.temperature_2m === "number" && isFinite(cur.temperature_2m)) {
-                root.worldClockWeather = Object.assign({}, root.worldClockWeather || {}, {
-                    [item.id]: {
-                        tempC: Math.round(cur.temperature_2m),
-                        wCode: typeof cur.weather_code === "number" ? cur.weather_code : 0,
-                        isDay: cur.is_day != null ? Boolean(cur.is_day) : true,
-                        fetchedAtMs: Date.now()
-                    }
-                });
-                root.weatherRevision += 1;
-            }
-            root._drainWeatherQueue();
-        }, 20000) ?? null;
-
-        if (root._weatherRequestId === null && root._weatherQueue.length > 0)
-            root._drainWeatherQueue();
+        _ensureWeather().syncCities(root.worldClocks, force === true);
     }
 
     function _scheduleTimezoneRefresh(ianas) {
@@ -423,6 +350,7 @@ QtObject {
     onPluginServiceChanged: { _loadPluginData(); _hydrateFromStorage(); }
     onPluginIdChanged: { _loadPluginData(); _hydrateFromStorage(); }
     onPluginDataChanged: _syncSettings()
+    onWorldClocksChanged: _ensureWeather().syncCities(root.worldClocks, false)
 
     Component.onCompleted: {
         _loadPluginData();
@@ -436,17 +364,15 @@ QtObject {
         stopTestSound();
         if (_notifications)
             _notifications.cleanupAll();
-        cancelCityWeatherFetch();
+        if (_weather)
+            _weather.cancel();
     }
 
     readonly property Connections _weatherServiceConnections: Connections {
         target: typeof WeatherService !== "undefined" ? WeatherService : null
         enabled: target !== null
         function onPrimaryProviderChanged() {
-            root.worldClockWeather = {};
-            root.weatherRevision += 1;
-            if (root.activeSubTab === "worldClock")
-                root.refreshWorldClockWeather(true);
+            root._ensureWeather().invalidate(root.worldClocks, root.activeSubTab === "worldClock");
         }
     }
 

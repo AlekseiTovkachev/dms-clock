@@ -20,7 +20,6 @@ Item {
     property bool _weatherRefHeld: false
 
     readonly property int _daemonRevision: daemon?.stateRevision ?? 0
-    readonly property int _weatherRevision: daemon?.weatherRevision ?? 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
     readonly property bool _useFahrenheit: SettingsData.useFahrenheit
     readonly property bool _weatherEnabled: SettingsData.weatherEnabled
@@ -62,22 +61,7 @@ Item {
         };
     }
 
-    readonly property var cityWeatherMap: {
-        void _weatherRevision;
-        void _useFahrenheit;
-        if (!_weatherEnabled || !daemon?.worldClockWeather)
-            return ({});
-        const out = {};
-        for (const [k, entry] of Object.entries(daemon.worldClockWeather)) {
-            if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
-                continue;
-            out[k] = {
-                icon: typeof WeatherService !== "undefined" ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay) : "cloud",
-                temp: typeof WeatherService !== "undefined" ? WeatherService.formatTemp(entry.tempC, true, true) : Math.round(entry.tempC) + "°"
-            };
-        }
-        return out;
-    }
+    readonly property var cityWeatherMap: daemon?.formattedCityWeather ?? ({})
 
     readonly property var localDisplay: {
         void _daemonRevision;
@@ -171,7 +155,7 @@ Item {
     }
 
     Timer {
-        interval: 900000
+        interval: root.daemon?.weatherTtlMs ?? 900000
         repeat: true
         running: root.live && root.visible && root._weatherEnabled
         onTriggered: root.daemon?.refreshWorldClockWeather(false)

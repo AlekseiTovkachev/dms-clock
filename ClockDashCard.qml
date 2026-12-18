@@ -14,10 +14,7 @@ DashCardComponent {
     property real frameTime: Date.now()
 
     readonly property int _revision: daemon?.stateRevision ?? 0
-    readonly property int _weatherRevision: daemon?.weatherRevision ?? 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
-    readonly property bool _useFahrenheit: SettingsData.useFahrenheit
-    readonly property bool _weatherEnabled: SettingsData.weatherEnabled
 
     readonly property var projection: {
         void _revision;
@@ -113,20 +110,6 @@ DashCardComponent {
     function runAction(action) {
         if (action?.command)
             root.daemon?.dispatch(action.command);
-    }
-
-    function cityWeatherInfo(cityId) {
-        void _weatherRevision;
-        void _useFahrenheit;
-        if (!_weatherEnabled || !cityId)
-            return null;
-        const entry = daemon?.worldClockWeather?.[cityId];
-        if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
-            return null;
-        return {
-            icon: typeof WeatherService !== "undefined" ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay) : "cloud",
-            temp: typeof WeatherService !== "undefined" ? WeatherService.formatTemp(entry.tempC, true, true) : Math.round(entry.tempC) + "°"
-        };
     }
 
     Timer {
@@ -419,7 +402,7 @@ DashCardComponent {
                             id: cityRow
                             required property int index
                             readonly property var city: root.visibleWorldClocks[index] ?? null
-                            readonly property var weather: city ? root.cityWeatherInfo(city.id) : null
+                            readonly property var weather: city ? (root.daemon?.formattedCityWeather?.[city.id] ?? null) : null
                             width: worldClockGrid.columns > 1
                                 ? Math.floor((worldClockGrid.width - worldClockGrid.columnSpacing) / 2)
                                 : worldClockGrid.width
