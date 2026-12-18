@@ -54,3 +54,5 @@ Run `npm ci` and `npm run check` to compile TypeScript and run the Node tests. C
 [MIT license](LICENSE)
 
 For desktop integration tests, run `bash tests/surfaces/run.sh` with DMS 2.1.2 running, or pass the extracted DMS shell directory as the first argument. The test requires Quickshell, QtTest, Sway and `dbus-run-session`. It launches a headless compositor with a temporary home directory and checks alarm editing, Overview actions, both bar orientations, visibility and popout controls. Dashboard navigation is checked at the host request boundary.
+
+Run `bash tests/daemon-notifications.sh` to check dismissal with early and delayed notification IDs. This offscreen test uses stand-ins for the notification service and audio players.

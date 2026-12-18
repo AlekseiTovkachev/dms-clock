@@ -293,6 +293,3 @@ test("resolveSoundPath resolves preset names, custom paths, and falls back safel
     "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
   );
 });
-
-
-
