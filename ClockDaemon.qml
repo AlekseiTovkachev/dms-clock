@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Common
 import qs.Services
@@ -19,6 +20,8 @@ QtObject {
     property int stateRevision: 0
 
     readonly property var clockState: snapshot ? snapshot.state : null
+    readonly property var stopwatch: clockState ? clockState.stopwatch : null
+    readonly property bool stopwatchRunning: stopwatch ? stopwatch.running === true : false
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
@@ -118,11 +121,18 @@ QtObject {
             case "refreshTimezones":
                 _scheduleTimezoneRefresh(effect.ianas || []);
                 break;
+            case "copyClipboard":
+                if (effect.text) {
+                    Quickshell.execDetached([Proc.dmsBin || "dms", "cl", "copy", "--", effect.text]);
+                    if (effect.toastMessage) {
+                        ToastService.showInfo(effect.toastMessage, "", "", "dmsClock");
+                    }
+                }
+                break;
             case "syncAudio":
             case "showNotification":
             case "dismissNotification":
             case "setDnd":
-            case "copyClipboard":
                 // Handled by feature slices (#3-#7)
                 break;
             }
@@ -245,6 +255,35 @@ QtObject {
                 offsets: cityOffsets
             });
         }
+    }
+
+    function stopwatchStart() {
+        return dispatch({ type: "stopwatchStart" });
+    }
+
+    function stopwatchPause() {
+        return dispatch({ type: "stopwatchPause" });
+    }
+
+    function stopwatchToggle() {
+        return dispatch({ type: "stopwatchToggle" });
+    }
+
+    function stopwatchLap() {
+        return dispatch({ type: "stopwatchLap" });
+    }
+
+    function stopwatchReset() {
+        return dispatch({ type: "stopwatchReset" });
+    }
+
+    function stopwatchCopyLaps() {
+        return dispatch({ type: "stopwatchCopyLaps" });
+    }
+
+    function getStopwatchElapsedMs(nowMs) {
+        const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+        return ClockEngineMod.getStopwatchElapsedMs(root.stopwatch, effectiveNow);
     }
 
     function getStatusJson() {

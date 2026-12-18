@@ -1,9 +1,11 @@
 import { getVisibleSubTabs, normalizeSettings, resolveVisibleSubTab, } from "./settings.mjs";
 import { clonePersistedState, createDefaultState, hydratePersistedState, } from "./state.mjs";
 import { addWorldClockCity, applyWorldClockOffsets, collectUniqueIanas, getTimezoneRefreshBucket, removeWorldClockCity, reorderWorldClockCities, } from "./worldClock.mjs";
+import { formatStopwatchLapsForClipboard, pauseStopwatch, recordStopwatchLap, resetStopwatch, startStopwatch, toggleStopwatch, } from "./stopwatch.mjs";
 export { ALL_SUB_TABS, DEFAULT_SOUND_PRESETS, createDefaultSettings, getVisibleSubTabs, normalizeSettings, resolveSoundPath, resolveVisibleSubTab, } from "./settings.mjs";
 export { STATE_SCHEMA_VERSION, createDefaultState, createDefaultTimerPresets, hydratePersistedState, } from "./state.mjs";
 export { LOCAL_TIMEZONE_KEY, WORLD_CLOCK_CATALOG, buildBatchedTimezoneCommand, computeLocalClockDisplay, computeWorldClockDisplay, findCatalogCityById, formatDayDelta, formatRelativeOffset, formatUtcOffset, getLocalOffsetMinutes, isValidIanaTimezone, parseBatchedTimezoneOutput, parseUtcOffsetString, resolveUse24HourClock, searchWorldClockCatalog, } from "./worldClock.mjs";
+export { formatStopwatchDuration, formatStopwatchLapsForClipboard, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
 function computeHasActiveWork(state) {
     if (state.activeAlerts.length > 0) {
         return true;
@@ -169,6 +171,64 @@ export class ClockEngine {
             case "applyTimezoneOffsets": {
                 if (applyWorldClockOffsets(this._state.worldClocks, command.offsets)) {
                     effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchStart": {
+                const res = startStopwatch(this._state.stopwatch, effectiveNow);
+                if (res.changed) {
+                    this._state.stopwatch = res.state;
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchPause": {
+                const res = pauseStopwatch(this._state.stopwatch, effectiveNow);
+                if (res.changed) {
+                    this._state.stopwatch = res.state;
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchToggle": {
+                const res = toggleStopwatch(this._state.stopwatch, effectiveNow);
+                if (res.changed) {
+                    this._state.stopwatch = res.state;
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchLap": {
+                const res = recordStopwatchLap(this._state.stopwatch, effectiveNow);
+                if (res.changed) {
+                    this._state.stopwatch = res.state;
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchReset": {
+                const res = resetStopwatch(this._state.stopwatch);
+                if (res.changed) {
+                    this._state.stopwatch = res.state;
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "stopwatchCopyLaps": {
+                const laps = this._state.stopwatch.laps;
+                if (laps.length > 0) {
+                    const text = formatStopwatchLapsForClipboard(laps);
+                    if (text) {
+                        const count = laps.length;
+                        const toastMessage = count === 1
+                            ? "Copied 1 lap to clipboard"
+                            : "Copied " + String(count) + " laps to clipboard";
+                        effects.push({
+                            type: "copyClipboard",
+                            text: text,
+                            toastMessage: toastMessage,
+                        });
+                    }
                 }
                 break;
             }

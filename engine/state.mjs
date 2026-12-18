@@ -196,8 +196,10 @@ function sanitizeStopwatch(raw) {
             if (!isRecord(lap)) {
                 continue;
             }
+            const fallbackIndex = laps.length + 1;
+            const rawIndex = Math.floor(readPositiveNumber(lap["index"], fallbackIndex));
             laps.push({
-                index: readPositiveNumber(lap["index"], i + 1),
+                index: rawIndex > 0 ? rawIndex : fallbackIndex,
                 splitMs: readNonNegativeNumber(lap["splitMs"], 0),
                 totalMs: readNonNegativeNumber(lap["totalMs"], 0),
             });

@@ -227,7 +227,13 @@ export type EngineCommand =
   | { type: "addWorldClock"; catalogId?: string; city?: AddWorldClockInput }
   | { type: "removeWorldClock"; id: string }
   | { type: "reorderWorldClock"; fromIndex: number; toIndex: number }
-  | { type: "applyTimezoneOffsets"; offsets: Record<string, ResolvedTimezoneInfo> };
+  | { type: "applyTimezoneOffsets"; offsets: Record<string, ResolvedTimezoneInfo> }
+  | { type: "stopwatchStart" }
+  | { type: "stopwatchPause" }
+  | { type: "stopwatchToggle" }
+  | { type: "stopwatchLap" }
+  | { type: "stopwatchReset" }
+  | { type: "stopwatchCopyLaps" };
 
 export interface ClockSnapshot {
   nowMs: number;
