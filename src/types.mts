@@ -53,6 +53,26 @@ export interface AlarmItem {
   lastTriggeredDateKey: string | null;
 }
 
+export interface AlarmTimeDisplay {
+  timeDigits: string;
+  period: string;
+  displayTime: string;
+}
+
+export interface AlarmNextRingPreview {
+  nextRingMs: number;
+  relativeLabel: string;
+  scheduleLabel: string;
+  summary: string;
+  isSnoozed: boolean;
+}
+
+export interface UpcomingAlarmInfo {
+  alarm: AlarmItem;
+  nextRingMs: number;
+  isSnoozed: boolean;
+}
+
 export interface WorldClockCity {
   id: string;
   city: string;
@@ -275,6 +295,29 @@ export type EngineCommand =
   | { type: "removeWorldClock"; id: string }
   | { type: "reorderWorldClock"; fromIndex: number; toIndex: number }
   | { type: "applyTimezoneOffsets"; offsets: Record<string, ResolvedTimezoneInfo> }
+  // Alarms (#6)
+  | {
+      type: "addAlarm";
+      id?: string;
+      hour: number;
+      minute: number;
+      label?: string;
+      weekdays?: number[];
+      enabled?: boolean;
+    }
+  | {
+      type: "updateAlarm";
+      id: string;
+      hour?: number;
+      minute?: number;
+      label?: string;
+      weekdays?: number[];
+      enabled?: boolean;
+    }
+  | { type: "toggleAlarm"; id: string; enabled?: boolean }
+  | { type: "deleteAlarm"; id: string }
+  | { type: "snoozeAlarm"; id: string; durationMinutes?: number }
+  | { type: "cancelAlarmSnooze"; id: string }
   // Stopwatch (#4)
   | { type: "stopwatchStart" }
   | { type: "stopwatchPause" }
