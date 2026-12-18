@@ -36,15 +36,15 @@ DCard {
         if (alert.sourceType === "timer") {
             if (root.overtimeEnabled && typeof alert.startedAtMs === "number" && root.daemon) {
                 const elapsed = Math.max(0, root.nowMs - alert.startedAtMs);
-                return I18n.tr("Timer • %1").arg(root.daemon.formatOvertimeDuration(elapsed));
+                return I18n.trFor("dmsClock", "Timer • %1").arg(root.daemon.formatOvertimeDuration(elapsed));
             }
-            return I18n.tr("Timer finished");
+            return I18n.trFor("dmsClock", "Timer finished");
         }
         if (alert.sourceType === "alarm")
-            return I18n.tr("Alarm ringing");
+            return I18n.trFor("dmsClock", "Alarm ringing");
         if (alert.sourceType === "pomodoro")
-            return I18n.tr("Pomodoro complete");
-        return I18n.tr("Alert ringing");
+            return I18n.trFor("dmsClock", "Pomodoro complete");
+        return I18n.trFor("dmsClock", "Alert ringing");
     }
 
     Column {
@@ -74,8 +74,8 @@ DCard {
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.alerts.length === 1
-                        ? I18n.tr("1 alert ringing")
-                        : I18n.tr("%1 alerts ringing").arg(root.alerts.length)
+                        ? I18n.trFor("dmsClock", "1 alert ringing")
+                        : I18n.trFor("dmsClock", "%1 alerts ringing").arg(root.alerts.length)
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightBold
                     color: Theme.onErrorContainer
@@ -87,7 +87,7 @@ DCard {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.alerts.length > 1
-                text: I18n.tr("Dismiss All")
+                text: I18n.trFor("dmsClock", "Dismiss All")
                 iconName: "notifications_off"
                 variant: "filled"
                 danger: true
@@ -146,7 +146,7 @@ DCard {
 
                             StyledText {
                                 width: parent.width
-                                text: alertRowCard.modelData.label || I18n.tr("Alert")
+                                text: alertRowCard.modelData.label || I18n.trFor("dmsClock", "Alert")
                                 font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.onErrorContainer
@@ -174,7 +174,7 @@ DCard {
 
                         DButton {
                             visible: alertRowCard.modelData.sourceType === "timer"
-                            text: I18n.tr("+1 min")
+                            text: I18n.trFor("dmsClock", "+1 min")
                             variant: "outlined"
                             textColor: Theme.onErrorContainer
                             buttonHeight: Theme.buttonHeightXS
@@ -186,7 +186,7 @@ DCard {
 
                         DButton {
                             visible: alertRowCard.modelData.sourceType === "alarm"
-                            text: I18n.tr("Snooze")
+                            text: I18n.trFor("dmsClock", "Snooze")
                             variant: "outlined"
                             textColor: Theme.onErrorContainer
                             buttonHeight: Theme.buttonHeightXS
@@ -197,7 +197,7 @@ DCard {
                         }
 
                         DButton {
-                            text: I18n.tr("Dismiss")
+                            text: I18n.trFor("dmsClock", "Dismiss")
                             variant: "filled"
                             danger: true
                             buttonHeight: Theme.buttonHeightXS

@@ -16,31 +16,31 @@ DashTabComponent {
         alarm: {
             id: "alarm",
             icon: "alarm",
-            text: I18n.tr("Alarm"),
+            text: I18n.trFor("dmsClock", "Alarm"),
             source: Qt.resolvedUrl("./views/AlarmView.qml")
         },
         worldClock: {
             id: "worldClock",
             icon: "public",
-            text: I18n.tr("World Clock"),
+            text: I18n.trFor("dmsClock", "World Clock"),
             source: Qt.resolvedUrl("./views/WorldClockView.qml")
         },
         timer: {
             id: "timer",
             icon: "hourglass_bottom",
-            text: I18n.tr("Timer"),
+            text: I18n.trFor("dmsClock", "Timer"),
             source: Qt.resolvedUrl("./views/TimerView.qml")
         },
         stopwatch: {
             id: "stopwatch",
             icon: "timer",
-            text: I18n.tr("Stopwatch"),
+            text: I18n.trFor("dmsClock", "Stopwatch"),
             source: Qt.resolvedUrl("./views/StopwatchView.qml")
         },
         pomodoro: {
             id: "pomodoro",
             icon: "self_improvement",
-            text: I18n.tr("Pomodoro"),
+            text: I18n.trFor("dmsClock", "Pomodoro"),
             source: Qt.resolvedUrl("./views/PomodoroView.qml")
         }
     })

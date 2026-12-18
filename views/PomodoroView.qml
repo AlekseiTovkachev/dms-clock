@@ -57,10 +57,10 @@ Item {
 
     readonly property string phaseTitle: {
         if (phase === "shortBreak")
-            return I18n.tr("Short Break");
+            return I18n.trFor("dmsClock", "Short Break");
         if (phase === "longBreak")
-            return I18n.tr("Long Break");
-        return I18n.tr("Work");
+            return I18n.trFor("dmsClock", "Long Break");
+        return I18n.trFor("dmsClock", "Work");
     }
 
     readonly property string phaseIcon: {
@@ -83,20 +83,20 @@ Item {
 
     readonly property string statusSubtitle: {
         if (isRinging)
-            return I18n.tr("Phase complete • Ready for %1").arg(phaseTitle);
+            return I18n.trFor("dmsClock", "Phase complete • Ready for %1").arg(phaseTitle);
         if (isRunning)
-            return phase === "work" ? I18n.tr("Focus in progress") : I18n.tr("Take a breather");
+            return phase === "work" ? I18n.trFor("dmsClock", "Focus in progress") : I18n.trFor("dmsClock", "Take a breather");
         if (isPaused)
-            return I18n.tr("Paused");
-        return I18n.tr("Ready to start");
+            return I18n.trFor("dmsClock", "Paused");
+        return I18n.trFor("dmsClock", "Ready to start");
     }
 
     readonly property string primaryActionLabel: {
         if (isRunning)
-            return I18n.tr("Pause");
+            return I18n.trFor("dmsClock", "Pause");
         if (isPaused)
-            return I18n.tr("Resume");
-        return I18n.tr("Start");
+            return I18n.trFor("dmsClock", "Resume");
+        return I18n.trFor("dmsClock", "Start");
     }
 
     implicitHeight: layoutCol.implicitHeight
@@ -222,7 +222,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Session %1 of %2").arg(root.currentSessionNumber).arg(root.sessionsPerCycle)
+                            text: I18n.trFor("dmsClock", "Session %1 of %2").arg(root.currentSessionNumber).arg(root.sessionsPerCycle)
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: heroCard.mutedColor
@@ -255,7 +255,7 @@ Item {
                             iconName: "replay"
                             size: "s"
                             variant: "standard"
-                            tooltipText: I18n.tr("Reset full cycle")
+                            tooltipText: I18n.trFor("dmsClock", "Reset full cycle")
                             onClicked: {
                                 if (root.daemon) {
                                     root.daemon.pomodoroReset(true);
@@ -307,7 +307,7 @@ Item {
                     spacing: Theme.spacingS
 
                     DButton {
-                        text: I18n.tr("Reset")
+                        text: I18n.trFor("dmsClock", "Reset")
                         iconName: "restart_alt"
                         variant: "tonal"
                         enabled: root.canResetPhase
@@ -322,7 +322,7 @@ Item {
                     DButton {
                         id: primaryToggleButton
                         text: root.primaryActionLabel
-                        reserveText: I18n.tr("Resume")
+                        reserveText: I18n.trFor("dmsClock", "Resume")
                         iconName: root.isRunning ? "pause" : "play_arrow"
                         variant: "filled"
                         onClicked: {
@@ -334,7 +334,7 @@ Item {
                     }
 
                     DButton {
-                        text: I18n.tr("Skip Phase")
+                        text: I18n.trFor("dmsClock", "Skip Phase")
                         iconName: "skip_next"
                         variant: "tonal"
                         onClicked: {
@@ -380,7 +380,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("%1m work · %2m short · %3m long · %4/cycle")
+                            text: I18n.trFor("dmsClock", "%1m work · %2m short · %3m long · %4/cycle")
                                 .arg(root.settings.pomodoroWorkMinutes)
                                 .arg(root.settings.pomodoroShortBreakMinutes)
                                 .arg(root.settings.pomodoroLongBreakMinutes)
@@ -413,8 +413,8 @@ Item {
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.completedWorkSessions === 1
-                                ? I18n.tr("1 session completed")
-                                : I18n.tr("%1 sessions completed").arg(root.completedWorkSessions)
+                                ? I18n.trFor("dmsClock", "1 session completed")
+                                : I18n.trFor("dmsClock", "%1 sessions completed").arg(root.completedWorkSessions)
                             font.pixelSize: Theme.fontSizeSmall
                             color: summaryCard.contentColor
                         }
@@ -442,7 +442,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Auto-advance")
+                            text: I18n.trFor("dmsClock", "Auto-advance")
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: Theme.secondary
@@ -473,7 +473,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.autoDndHolding ? I18n.tr("DND active") : I18n.tr("Auto-DND")
+                            text: root.autoDndHolding ? I18n.trFor("dmsClock", "DND active") : I18n.trFor("dmsClock", "Auto-DND")
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: root.autoDndHolding ? Theme.fontWeightBold : Theme.fontWeightMedium
                             color: root.autoDndHolding ? Theme.primary : summaryCard.contentColor

@@ -28,13 +28,13 @@ Item {
     }
 
     readonly property var weekdayChipModel: [
-        { value: 1, label: I18n.tr("Mon") },
-        { value: 2, label: I18n.tr("Tue") },
-        { value: 3, label: I18n.tr("Wed") },
-        { value: 4, label: I18n.tr("Thu") },
-        { value: 5, label: I18n.tr("Fri") },
-        { value: 6, label: I18n.tr("Sat") },
-        { value: 0, label: I18n.tr("Sun") }
+        { value: 1, label: I18n.trFor("dmsClock", "Mon") },
+        { value: 2, label: I18n.trFor("dmsClock", "Tue") },
+        { value: 3, label: I18n.trFor("dmsClock", "Wed") },
+        { value: 4, label: I18n.trFor("dmsClock", "Thu") },
+        { value: 5, label: I18n.trFor("dmsClock", "Fri") },
+        { value: 6, label: I18n.trFor("dmsClock", "Sat") },
+        { value: 0, label: I18n.trFor("dmsClock", "Sun") }
     ]
 
     readonly property var nextUpcoming: {
@@ -253,7 +253,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Alarms")
+                            text: I18n.trFor("dmsClock", "Alarms")
                             font.pixelSize: Theme.fontSizeMedium
                             font.weight: Theme.fontWeightBold
                             color: headerCard.contentColor
@@ -266,11 +266,11 @@ Item {
                             if (root.nextUpcoming && root.nextUpcomingPreview) {
                                 const lbl = root.nextUpcoming.alarm.label;
                                 const prefix = lbl ? (lbl + " · ") : "";
-                                return I18n.tr("Next: %1%2").arg(prefix).arg(root.nextUpcomingPreview.summary);
+                                return I18n.trFor("dmsClock", "Next: %1%2").arg(prefix).arg(root.nextUpcomingPreview.summary);
                             }
                             return root.alarms.length === 0
-                                ? I18n.tr("No alarms scheduled")
-                                : I18n.tr("All alarms are off");
+                                ? I18n.trFor("dmsClock", "No alarms scheduled")
+                                : I18n.trFor("dmsClock", "All alarms are off");
                         }
                         font.pixelSize: Theme.fontSizeSmall
                         color: root.nextUpcoming ? headerCard.accentColor : headerCard.mutedColor
@@ -283,7 +283,7 @@ Item {
                     id: addAlarmBtn
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.editorOpen ? I18n.tr("Cancel") : I18n.tr("Add Alarm")
+                    text: root.editorOpen ? I18n.trFor("dmsClock", "Cancel") : I18n.trFor("dmsClock", "Add Alarm")
                     iconName: root.editorOpen ? "close" : "add"
                     variant: root.editorOpen ? "outlined" : "filled"
                     buttonHeight: Theme.buttonHeightS
@@ -318,7 +318,7 @@ Item {
                         id: editorHeading
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.editingAlarmId ? I18n.tr("Edit Alarm") : I18n.tr("New Alarm")
+                        text: root.editingAlarmId ? I18n.trFor("dmsClock", "Edit Alarm") : I18n.trFor("dmsClock", "New Alarm")
                         font.pixelSize: Theme.fontSizeMedium
                         font.weight: Theme.fontWeightBold
                         color: editorCard.contentColor
@@ -328,7 +328,7 @@ Item {
                         id: dialBtn
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Clock Picker")
+                        text: I18n.trFor("dmsClock", "Clock Picker")
                         iconName: "schedule"
                         variant: "tonal"
                         buttonHeight: Theme.buttonHeightXS
@@ -394,7 +394,7 @@ Item {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: I18n.tr("Hour")
+                                text: I18n.trFor("dmsClock", "Hour")
                                 font.pixelSize: Theme.fontSizeXSmall
                                 color: editorCard.mutedColor
                             }
@@ -412,7 +412,7 @@ Item {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: I18n.tr("Minute (1m)")
+                                text: I18n.trFor("dmsClock", "Minute (1m)")
                                 font.pixelSize: Theme.fontSizeXSmall
                                 color: editorCard.mutedColor
                             }
@@ -431,7 +431,7 @@ Item {
 
                             StyledText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: I18n.tr("Period")
+                                text: I18n.trFor("dmsClock", "Period")
                                 font.pixelSize: Theme.fontSizeXSmall
                                 color: editorCard.mutedColor
                             }
@@ -440,14 +440,14 @@ Item {
                                 spacing: Theme.spacingXXS
 
                                 DButton {
-                                    text: I18n.tr("AM")
+                                    text: I18n.trFor("dmsClock", "AM")
                                     variant: !root.editorIsPm ? "filled" : "outlined"
                                     buttonHeight: Theme.buttonHeightXS
                                     onClicked: root.setEditorPeriod(false)
                                 }
 
                                 DButton {
-                                    text: I18n.tr("PM")
+                                    text: I18n.trFor("dmsClock", "PM")
                                     variant: root.editorIsPm ? "filled" : "outlined"
                                     buttonHeight: Theme.buttonHeightXS
                                     onClicked: root.setEditorPeriod(true)
@@ -461,7 +461,7 @@ Item {
                 DTextField {
                     id: editorLabelField
                     width: parent.width
-                    placeholderText: I18n.tr("Label (optional, e.g. Morning standup)")
+                    placeholderText: I18n.trFor("dmsClock", "Label (optional, e.g. Morning standup)")
                     showClearButton: true
                     onAccepted: root.saveEditor()
                 }
@@ -479,7 +479,7 @@ Item {
                             id: repeatHeading
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Repeat: %1").arg(ClockEngineMod.formatWeekdaySummary(root.editorWeekdays))
+                            text: I18n.trFor("dmsClock", "Repeat: %1").arg(ClockEngineMod.formatWeekdaySummary(root.editorWeekdays))
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: editorCard.contentColor
@@ -492,21 +492,21 @@ Item {
                             spacing: Theme.spacingXS
 
                             DButton {
-                                text: I18n.tr("Once")
+                                text: I18n.trFor("dmsClock", "Once")
                                 variant: root.editorWeekdays.length === 0 ? "tonal" : "text"
                                 buttonHeight: Theme.buttonHeightXS
                                 onClicked: root.editorWeekdays = []
                             }
 
                             DButton {
-                                text: I18n.tr("Weekdays")
+                                text: I18n.trFor("dmsClock", "Weekdays")
                                 variant: ClockEngineMod.formatWeekdaySummary(root.editorWeekdays) === "Weekdays" ? "tonal" : "text"
                                 buttonHeight: Theme.buttonHeightXS
                                 onClicked: root.editorWeekdays = [1, 2, 3, 4, 5]
                             }
 
                             DButton {
-                                text: I18n.tr("Daily")
+                                text: I18n.trFor("dmsClock", "Daily")
                                 variant: root.editorWeekdays.length === 7 ? "tonal" : "text"
                                 buttonHeight: Theme.buttonHeightXS
                                 onClicked: root.editorWeekdays = [0, 1, 2, 3, 4, 5, 6]
@@ -535,14 +535,14 @@ Item {
                     spacing: Theme.spacingS
 
                     DButton {
-                        text: I18n.tr("Cancel")
+                        text: I18n.trFor("dmsClock", "Cancel")
                         variant: "outlined"
                         buttonHeight: Theme.buttonHeightS
                         onClicked: root.closeEditor()
                     }
 
                     DButton {
-                        text: root.editingAlarmId ? I18n.tr("Save Changes") : I18n.tr("Create Alarm")
+                        text: root.editingAlarmId ? I18n.trFor("dmsClock", "Save Changes") : I18n.trFor("dmsClock", "Create Alarm")
                         iconName: "check"
                         variant: "filled"
                         buttonHeight: Theme.buttonHeightS
@@ -574,7 +574,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("No alarms yet")
+                    text: I18n.trFor("dmsClock", "No alarms yet")
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightMedium
                     color: emptyCard.contentColor
@@ -582,7 +582,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("Add an alarm with one-time or weekly schedules, snooze, and DND bypass.")
+                    text: I18n.trFor("dmsClock", "Add an alarm with one-time or weekly schedules, snooze, and DND bypass.")
                     font.pixelSize: Theme.fontSizeSmall
                     color: emptyCard.mutedColor
                     horizontalAlignment: Text.AlignHCenter
@@ -674,7 +674,7 @@ Item {
                                 StyledText {
                                     id: ringingTagText
                                     anchors.centerIn: parent
-                                    text: I18n.tr("Ringing")
+                                    text: I18n.trFor("dmsClock", "Ringing")
                                     font.pixelSize: Theme.fontSizeXSmall
                                     font.weight: Theme.fontWeightBold
                                     color: Theme.onErrorContainer
@@ -712,7 +712,7 @@ Item {
                         DButton {
                             visible: alarmCard.isSnoozed
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Cancel Snooze")
+                            text: I18n.trFor("dmsClock", "Cancel Snooze")
                             variant: "tonal"
                             buttonHeight: Theme.buttonHeightXS
                             onClicked: {
@@ -726,7 +726,7 @@ Item {
                             iconName: "edit"
                             iconSize: Theme.iconSizeMedium
                             buttonSize: 34
-                            tooltipText: I18n.tr("Edit alarm")
+                            tooltipText: I18n.trFor("dmsClock", "Edit alarm")
                             onClicked: root.openEditAlarmEditor(alarmCard.modelData)
                         }
 
@@ -736,7 +736,7 @@ Item {
                             iconSize: Theme.iconSizeMedium
                             iconColor: Theme.error
                             buttonSize: 34
-                            tooltipText: I18n.tr("Delete alarm")
+                            tooltipText: I18n.trFor("dmsClock", "Delete alarm")
                             onClicked: {
                                 if (root.daemon)
                                     root.daemon.deleteAlarm(alarmCard.modelData.id);
@@ -762,7 +762,7 @@ Item {
     DTimePicker {
         id: timePicker
         is24Hour: root.use24Hour
-        title: root.editingAlarmId ? I18n.tr("Edit alarm time") : I18n.tr("Set alarm time")
+        title: root.editingAlarmId ? I18n.trFor("dmsClock", "Edit alarm time") : I18n.trFor("dmsClock", "Set alarm time")
         onAccepted: (hour, minute) => {
             root.editorHour = hour;
             root.editorMinute = minute;

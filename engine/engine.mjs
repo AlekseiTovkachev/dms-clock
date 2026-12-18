@@ -6,6 +6,8 @@ import { addWorldClockCity, applyWorldClockOffsets, collectUniqueIanas, getTimez
 import { formatStopwatchLapsForClipboard, pauseStopwatch, recordStopwatchLap, resetStopwatch, startStopwatch, toggleStopwatch, } from "./stopwatch.mjs";
 import { POMODORO_SOURCE_ID, completePomodoroIfExpired, getPomodoroPhaseDurationMs, pausePomodoro, reconcilePomodoroAutoDnd, resetPomodoro, skipPomodoroPhase, startPomodoro, } from "./pomodoro.mjs";
 import { addAlarmItem, cancelAlarmSnoozeItem, deleteAlarmItem, evaluateDueAlarms, formatAlarmDisplayLabel, formatMissedAlarmBody, setAlarmSnoozeUntil, toggleAlarmItem, updateAlarmItem, } from "./alarms.mjs";
+import { computeSurfaceProjection } from "./projections.mjs";
+import { executeIpcCommand } from "./ipc.mjs";
 export { ONE_MINUTE_MS, formatOvertimeDuration, formatPresetDuration, formatTimerDuration, getTimerOvertimeMs, getTimerProgress, getTimerRemainingMs, parseTimerDurationMs, } from "./timers.mjs";
 export { resolveAlertPolicy, resolveAudioStream, } from "./alerts.mjs";
 export { ALL_SUB_TABS, DEFAULT_SOUND_PRESETS, FREEDESKTOP_SOUND_DIR, buildSoundOptions, createDefaultSettings, formatSoundPresetLabel, getDefaultSoundPath, getVisibleSubTabs, inspectSoundResolution, isValidCustomSoundPath, normalizeCustomSoundPath, normalizeSettings, parseDiscoveredSoundsOutput, resolveSoundPath, resolveTestSoundPath, resolveVisibleSubTab, } from "./settings.mjs";
@@ -14,6 +16,8 @@ export { LOCAL_TIMEZONE_KEY, WORLD_CLOCK_CATALOG, buildBatchedTimezoneCommand, c
 export { formatStopwatchDuration, formatStopwatchLapsForClipboard, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
 export { POMODORO_SOURCE_ID, getNextPomodoroTransition, getPomodoroCompletedInCycle, getPomodoroCompletionLabel, getPomodoroPhaseDurationMs, getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
 export { computeNextAlarmRingMs, formatAlarmTime, formatLocalDateKey, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm, isValidAlarmTime, normalizeWeekdays, } from "./alarms.mjs";
+export { computeSurfaceProjection, quickItems } from "./projections.mjs";
+export { IPC_COMMANDS, buildIpcStatusPayload, parseIpcSubTab, } from "./ipc.mjs";
 function computeHasActiveWork(state) {
     if (state.activeAlerts.length > 0) {
         return true;
@@ -949,6 +953,16 @@ export class ClockEngine {
             snapshot: this.getSnapshot(effectiveNow),
             effects: effects,
         };
+    }
+    getSurfaceProjection(nowMs, use24Hour, options) {
+        const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
+        return computeSurfaceProjection(this._state, this._settings, effectiveNow, use24Hour, options);
+    }
+    handleIpc(command, args, nowMs, use24Hour) {
+        const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
+        this._nowMs = effectiveNow;
+        const safeArgs = Array.isArray(args) ? args : [];
+        return executeIpcCommand(this, command, safeArgs, effectiveNow, use24Hour);
     }
 }
 export function createClockEngine(options) {

@@ -348,8 +348,158 @@ export interface EngineActionResult {
   effects: EngineEffect[];
 }
 
+export type IpcCommandName =
+  | "openTab"
+  | "timerStart"
+  | "timerPauseAll"
+  | "stopwatchToggle"
+  | "stopwatchLap"
+  | "stopwatchReset"
+  | "pomodoroToggle"
+  | "pomodoroSkip"
+  | "snooze"
+  | "dismiss"
+  | "dismissAll"
+  | "status";
+
+export interface IpcActionResult extends EngineActionResult {
+  ok: boolean;
+  response: string;
+}
+
+export interface IpcStatusAlert {
+  id: string;
+  sourceType: AlertSourceType;
+  sourceId: string;
+  label: string;
+  startedAtMs: number;
+  autoStopAtMs: number | null;
+  ringMode: RingMode;
+  urgency: NotificationUrgency;
+  bypassDnd: boolean;
+}
+
+export interface IpcStatusTimer {
+  id: string;
+  label: string;
+  status: TimerStatus;
+  durationMs: number;
+  remainingMs: number;
+  overtimeMs: number;
+  formattedRemaining: string;
+  formattedOvertime: string;
+  progress: number;
+  endAtMs: number | null;
+  expiredAtMs: number | null;
+}
+
+export interface IpcStatusNextAlarm {
+  id: string;
+  label: string;
+  hour: number;
+  minute: number;
+  displayTime: string;
+  weekdays: number[];
+  weekdaySummary: string;
+  nextRingMs: number;
+  relativeLabel: string;
+  isSnoozed: boolean;
+}
+
+export interface IpcStatusPayload {
+  pluginId: string;
+  nowMs: number;
+  activeSubTab: SubTabId;
+  visibleSubTabs: SubTabId[];
+  hasActiveWork: boolean;
+  barVisible: boolean;
+  use24Hour: boolean;
+  ringingAlerts: IpcStatusAlert[];
+  timers: {
+    total: number;
+    runningCount: number;
+    pausedCount: number;
+    ringingCount: number;
+    items: IpcStatusTimer[];
+  };
+  stopwatch: {
+    running: boolean;
+    elapsedMs: number;
+    formatted: string;
+    currentLapSplitMs: number;
+    lapCount: number;
+    laps: StopwatchLap[];
+  };
+  pomodoro: {
+    phase: PomodoroPhase;
+    phaseLabel: string;
+    status: PomodoroStatus;
+    durationMs: number;
+    remainingMs: number;
+    formattedRemaining: string;
+    progress: number;
+    completedWorkSessions: number;
+    sessionNumber: number;
+    sessionsPerCycle: number;
+    autoAdvance: boolean;
+    autoDnd: boolean;
+  };
+  alarms: {
+    total: number;
+    enabledCount: number;
+    snoozedCount: number;
+  };
+  nextAlarm: IpcStatusNextAlarm | null;
+  worldClocks: WorldClockDisplay[];
+}
+
 export interface ClockEngineOptions {
   nowMs?: number;
   rawSettings?: unknown;
   rawState?: unknown;
+}
+
+export type SurfaceProjectionKind =
+  | "ringing"
+  | "timer"
+  | "pomodoro"
+  | "stopwatch"
+  | "alarm"
+  | "worldClock";
+
+export interface SurfaceProjectionOptions {
+  pausedTimerId?: string;
+  localOffsetMinutes?: number;
+  localTimezoneAbbr?: string;
+}
+
+export interface SurfaceProjection {
+  kind: SurfaceProjectionKind;
+  targetSubTab: SubTabId;
+  icon: string;
+  title: string;
+  subtitle: string;
+  primaryText: string;
+  compactText: string;
+  isRinging: boolean;
+  isActive: boolean;
+  isPaused: boolean;
+  progress: number;
+  alertId: string | null;
+  alertSourceType: AlertSourceType | null;
+  ringingCount: number;
+  timerId: string | null;
+  runningTimerCount: number;
+  alarmId: string | null;
+  alarmIsSnoozed: boolean;
+  nextRingMs: number | null;
+  pomodoroPhase: PomodoroPhase | null;
+  pomodoroPhaseLabel: string;
+  pomodoroSessionNumber: number;
+  pomodoroSessionsPerCycle: number;
+  stopwatchLapCount: number;
+  remainingMs: number | null;
+  elapsedMs: number | null;
+  localClock: LocalClockDisplay;
+  worldClocks: WorldClockDisplay[];
 }

@@ -132,7 +132,7 @@ Item {
 
                     StyledText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Current lap")
+                        text: I18n.trFor("dmsClock", "Current lap")
                         font.pixelSize: Theme.fontSizeSmall
                         color: heroCard.mutedColor
                     }
@@ -153,7 +153,7 @@ Item {
                     spacing: Theme.spacingS
 
                     DButton {
-                        text: I18n.tr("Reset")
+                        text: I18n.trFor("dmsClock", "Reset")
                         iconName: "restart_alt"
                         variant: "tonal"
                         enabled: root.hasElapsed
@@ -168,9 +168,9 @@ Item {
                     DButton {
                         id: primaryToggleButton
                         text: root.stopwatchRunning
-                              ? I18n.tr("Pause")
-                              : (root.hasElapsed ? I18n.tr("Resume") : I18n.tr("Start"))
-                        reserveText: I18n.tr("Resume")
+                              ? I18n.trFor("dmsClock", "Pause")
+                              : (root.hasElapsed ? I18n.trFor("dmsClock", "Resume") : I18n.trFor("dmsClock", "Start"))
+                        reserveText: I18n.trFor("dmsClock", "Resume")
                         iconName: root.stopwatchRunning ? "pause" : "play_arrow"
                         variant: "filled"
                         onClicked: {
@@ -182,7 +182,7 @@ Item {
                     }
 
                     DButton {
-                        text: I18n.tr("Lap")
+                        text: I18n.trFor("dmsClock", "Lap")
                         iconName: "flag"
                         variant: "tonal"
                         enabled: root.stopwatchRunning
@@ -217,7 +217,7 @@ Item {
                         id: lapsHeaderText
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Laps (%1)").arg(root.lapCount)
+                        text: I18n.trFor("dmsClock", "Laps (%1)").arg(root.lapCount)
                         font.pixelSize: Theme.fontSizeMedium
                         font.weight: Theme.fontWeightMedium
                         color: lapsCard.contentColor
@@ -227,7 +227,7 @@ Item {
                         id: copyLapsButton
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Copy Laps")
+                        text: I18n.trFor("dmsClock", "Copy Laps")
                         iconName: "content_copy"
                         variant: "tonal"
                         buttonHeight: Theme.buttonHeightXS
@@ -246,7 +246,7 @@ Item {
                     StyledText {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Lap")
+                        text: I18n.trFor("dmsClock", "Lap")
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
@@ -257,7 +257,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 96
                         horizontalAlignment: Text.AlignRight
-                        text: I18n.tr("Split")
+                        text: I18n.trFor("dmsClock", "Split")
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
@@ -268,7 +268,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 96
                         horizontalAlignment: Text.AlignRight
-                        text: I18n.tr("Total")
+                        text: I18n.trFor("dmsClock", "Total")
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
@@ -308,7 +308,7 @@ Item {
                                 StyledText {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: I18n.tr("Lap %1").arg(lapRow.modelData.index)
+                                    text: I18n.trFor("dmsClock", "Lap %1").arg(lapRow.modelData.index)
                                     font.pixelSize: Theme.fontSizeMedium
                                     color: lapsCard.mutedColor
                                 }

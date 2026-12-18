@@ -96,13 +96,13 @@ Item {
             return "";
         switch (timer.status) {
         case "running":
-            return I18n.tr("Running");
+            return I18n.trFor("dmsClock", "Running");
         case "paused":
-            return I18n.tr("Paused");
+            return I18n.trFor("dmsClock", "Paused");
         case "ringing":
-            return I18n.tr("Ringing");
+            return I18n.trFor("dmsClock", "Ringing");
         default:
-            return I18n.tr("Ready");
+            return I18n.trFor("dmsClock", "Ready");
         }
     }
 
@@ -131,7 +131,7 @@ Item {
                         id: presetsHeading
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Quick Presets")
+                        text: I18n.trFor("dmsClock", "Quick Presets")
                         font.pixelSize: Theme.fontSizeMedium
                         font.weight: Theme.fontWeightBold
                         color: presetsCard.contentColor
@@ -144,7 +144,7 @@ Item {
                         spacing: Theme.spacingXS
 
                         DButton {
-                            text: I18n.tr("Add Preset")
+                            text: I18n.trFor("dmsClock", "Add Preset")
                             iconName: "add"
                             variant: "tonal"
                             buttonHeight: Theme.buttonHeightXS
@@ -152,7 +152,7 @@ Item {
                         }
 
                         DButton {
-                            text: root.managingPresets ? I18n.tr("Done") : I18n.tr("Edit")
+                            text: root.managingPresets ? I18n.trFor("dmsClock", "Done") : I18n.trFor("dmsClock", "Edit")
                             iconName: root.managingPresets ? "check" : "edit"
                             variant: root.managingPresets ? "filled" : "outlined"
                             buttonHeight: Theme.buttonHeightXS
@@ -220,7 +220,7 @@ Item {
                                         iconName: "edit"
                                         iconSize: Theme.iconSizeSmall
                                         buttonSize: 26
-                                        tooltipText: I18n.tr("Edit preset")
+                                        tooltipText: I18n.trFor("dmsClock", "Edit preset")
                                         onClicked: root.openEditPresetEditor(presetChipItem.modelData)
                                     }
 
@@ -230,7 +230,7 @@ Item {
                                         iconSize: Theme.iconSizeSmall
                                         iconColor: Theme.error
                                         buttonSize: 26
-                                        tooltipText: I18n.tr("Delete preset")
+                                        tooltipText: I18n.trFor("dmsClock", "Delete preset")
                                         onClicked: {
                                             if (root.daemon)
                                                 root.daemon.deleteTimerPreset(presetChipItem.modelData.id);
@@ -261,7 +261,7 @@ Item {
                         spacing: Theme.spacingS
 
                         StyledText {
-                            text: root.editingPresetId ? I18n.tr("Edit Quick Preset") : I18n.tr("New Quick Preset")
+                            text: root.editingPresetId ? I18n.trFor("dmsClock", "Edit Quick Preset") : I18n.trFor("dmsClock", "New Quick Preset")
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightBold
                             color: Theme.surfaceText
@@ -274,7 +274,7 @@ Item {
                             DTextField {
                                 id: presetLabelField
                                 width: Math.max(120, (parent.width - Theme.spacingS * 2) * 0.45)
-                                placeholderText: I18n.tr("Label (optional)")
+                                placeholderText: I18n.trFor("dmsClock", "Label (optional)")
                                 outlined: true
                                 onAccepted: root.savePresetEditor()
                             }
@@ -283,7 +283,7 @@ Item {
                                 id: presetDurationField
                                 width: Math.max(120, (parent.width - Theme.spacingS * 2) * 0.35)
                                 text: "05:00"
-                                placeholderText: I18n.tr("05:00 or 1h30m")
+                                placeholderText: I18n.trFor("dmsClock", "05:00 or 1h30m")
                                 outlined: true
                                 isError: presetDurationField.text.trim().length > 0 && !root.parsedPresetDurationMs
                                 onAccepted: root.savePresetEditor()
@@ -291,7 +291,7 @@ Item {
 
                             DButton {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: I18n.tr("Save")
+                                text: I18n.trFor("dmsClock", "Save")
                                 variant: "filled"
                                 buttonHeight: Theme.buttonHeightS
                                 enabled: root.parsedPresetDurationMs !== null
@@ -300,7 +300,7 @@ Item {
 
                             DButton {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: I18n.tr("Cancel")
+                                text: I18n.trFor("dmsClock", "Cancel")
                                 variant: "text"
                                 buttonHeight: Theme.buttonHeightS
                                 onClicked: {
@@ -346,7 +346,7 @@ Item {
                         }
                         StyledText {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: I18n.tr("H")
+                            text: I18n.trFor("dmsClock", "H")
                             font.pixelSize: Theme.fontSizeXSmall
                             color: creatorCard.mutedColor
                         }
@@ -376,7 +376,7 @@ Item {
                         }
                         StyledText {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: I18n.tr("M")
+                            text: I18n.trFor("dmsClock", "M")
                             font.pixelSize: Theme.fontSizeXSmall
                             color: creatorCard.mutedColor
                         }
@@ -406,7 +406,7 @@ Item {
                         }
                         StyledText {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: I18n.tr("S")
+                            text: I18n.trFor("dmsClock", "S")
                             font.pixelSize: Theme.fontSizeXSmall
                             color: creatorCard.mutedColor
                         }
@@ -424,7 +424,7 @@ Item {
                     DTextField {
                         id: customLabelField
                         width: parent.width
-                        placeholderText: I18n.tr("Timer label (optional)")
+                        placeholderText: I18n.trFor("dmsClock", "Timer label (optional)")
                         outlined: true
                         showClearButton: true
                         onAccepted: root.startCustomTimer()
@@ -434,7 +434,7 @@ Item {
                         spacing: Theme.spacingS
 
                         DButton {
-                            text: I18n.tr("Start Timer")
+                            text: I18n.trFor("dmsClock", "Start Timer")
                             iconName: "play_arrow"
                             variant: "filled"
                             enabled: root.customTotalMs > 0
@@ -442,7 +442,7 @@ Item {
                         }
 
                         DButton {
-                            text: I18n.tr("Reset")
+                            text: I18n.trFor("dmsClock", "Reset")
                             variant: "outlined"
                             onClicked: {
                                 root.customHours = 0;
@@ -477,7 +477,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("No active timers")
+                    text: I18n.trFor("dmsClock", "No active timers")
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightMedium
                     color: Theme.surfaceText
@@ -485,7 +485,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("Pick a quick preset or set a custom duration above to start one or more timers")
+                    text: I18n.trFor("dmsClock", "Pick a quick preset or set a custom duration above to start one or more timers")
                     font.pixelSize: Theme.fontSizeSmall
                     color: Theme.onSurfaceVariant
                 }
@@ -538,7 +538,7 @@ Item {
 
                                 StyledText {
                                     width: parent.width
-                                    text: timerCard.modelData.label || (root.daemon ? root.daemon.formatPresetDuration(timerCard.modelData.durationMs) : I18n.tr("Timer"))
+                                    text: timerCard.modelData.label || (root.daemon ? root.daemon.formatPresetDuration(timerCard.modelData.durationMs) : I18n.trFor("dmsClock", "Timer"))
                                     font.pixelSize: Theme.fontSizeMedium
                                     font.weight: Theme.fontWeightBold
                                     color: timerCard.isRinging ? Theme.error : timerCard.contentColor
@@ -560,7 +560,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 iconName: "delete"
                                 variant: "standard"
-                                tooltipText: I18n.tr("Delete timer")
+                                tooltipText: I18n.trFor("dmsClock", "Delete timer")
                                 onClicked: {
                                     if (root.daemon)
                                         root.daemon.deleteTimer(timerCard.modelData.id);
@@ -599,7 +599,7 @@ Item {
                             // Primary control: Pause / Resume / Start / Dismiss
                             DButton {
                                 visible: timerCard.isRunning
-                                text: I18n.tr("Pause")
+                                text: I18n.trFor("dmsClock", "Pause")
                                 iconName: "pause"
                                 variant: "tonal"
                                 buttonHeight: Theme.buttonHeightXS
@@ -611,7 +611,7 @@ Item {
 
                             DButton {
                                 visible: !timerCard.isRunning && !timerCard.isRinging
-                                text: timerCard.isPaused ? I18n.tr("Resume") : I18n.tr("Start")
+                                text: timerCard.isPaused ? I18n.trFor("dmsClock", "Resume") : I18n.trFor("dmsClock", "Start")
                                 iconName: "play_arrow"
                                 variant: "filled"
                                 buttonHeight: Theme.buttonHeightXS
@@ -623,7 +623,7 @@ Item {
 
                             DButton {
                                 visible: timerCard.isRinging
-                                text: I18n.tr("Dismiss")
+                                text: I18n.trFor("dmsClock", "Dismiss")
                                 iconName: "notifications_off"
                                 variant: "filled"
                                 danger: true
@@ -636,7 +636,7 @@ Item {
 
                             // +1 min (works in every status; while ringing stops ringing & resumes 1m countdown)
                             DButton {
-                                text: I18n.tr("+1 min")
+                                text: I18n.trFor("dmsClock", "+1 min")
                                 variant: timerCard.isRinging ? "tonal" : "outlined"
                                 buttonHeight: Theme.buttonHeightXS
                                 onClicked: {
@@ -650,7 +650,7 @@ Item {
                                 visible: timerCard.isRunning || timerCard.isPaused
                                 iconName: "restart_alt"
                                 variant: "outlined"
-                                tooltipText: I18n.tr("Reset timer")
+                                tooltipText: I18n.trFor("dmsClock", "Reset timer")
                                 onClicked: {
                                     if (root.daemon)
                                         root.daemon.resetTimer(timerCard.modelData.id);

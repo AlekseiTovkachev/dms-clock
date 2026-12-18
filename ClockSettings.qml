@@ -33,23 +33,23 @@ PluginSettings {
     }
 
     readonly property var sectionTabs: [
-        { value: "all", label: I18n.tr("All"), icon: "tune" },
-        { value: "general", label: I18n.tr("General"), icon: "widgets" },
-        { value: "alarm", label: I18n.tr("Alarms"), icon: "alarm" },
-        { value: "timer", label: I18n.tr("Timers"), icon: "hourglass_bottom" },
-        { value: "pomodoro", label: I18n.tr("Pomodoro"), icon: "self_improvement" }
+        { value: "all", label: I18n.trFor("dmsClock", "All"), icon: "tune" },
+        { value: "general", label: I18n.trFor("dmsClock", "General"), icon: "widgets" },
+        { value: "alarm", label: I18n.trFor("dmsClock", "Alarms"), icon: "alarm" },
+        { value: "timer", label: I18n.trFor("dmsClock", "Timers"), icon: "hourglass_bottom" },
+        { value: "pomodoro", label: I18n.trFor("dmsClock", "Pomodoro"), icon: "self_improvement" }
     ]
 
     readonly property var ringModeOptions: [
-        { label: I18n.tr("Loop until dismissed"), value: "loop" },
-        { label: I18n.tr("Single chime"), value: "chime" },
-        { label: I18n.tr("Notification only (silent)"), value: "silent" }
+        { label: I18n.trFor("dmsClock", "Loop until dismissed"), value: "loop" },
+        { label: I18n.trFor("dmsClock", "Single chime"), value: "chime" },
+        { label: I18n.trFor("dmsClock", "Notification only (silent)"), value: "silent" }
     ]
 
     readonly property var urgencyOptions: [
-        { label: I18n.tr("Low"), value: "low" },
-        { label: I18n.tr("Normal"), value: "normal" },
-        { label: I18n.tr("Critical"), value: "critical" }
+        { label: I18n.trFor("dmsClock", "Low"), value: "low" },
+        { label: I18n.trFor("dmsClock", "Normal"), value: "normal" },
+        { label: I18n.trFor("dmsClock", "Critical"), value: "critical" }
     ]
 
     onIsPreviewPlayingChanged: {
@@ -187,8 +187,8 @@ PluginSettings {
                         root._localPreviewFallbackPlayer = false;
                         root._localPreviewFallbackSound = true;
                         ToastService.showWarning(
-                            I18n.tr("Could not play selected sound"),
-                            I18n.tr("Falling back to default alert sound"),
+                            I18n.trFor("dmsClock", "Could not play selected sound"),
+                            I18n.trFor("dmsClock", "Falling back to default alert sound"),
                             "",
                             "dmsClock"
                         );
@@ -199,8 +199,8 @@ PluginSettings {
                     root._localPreviewPath = "";
                     root.activePreviewMode = "";
                     ToastService.showError(
-                        I18n.tr("Audio preview failed"),
-                        I18n.tr("Ensure pw-play or paplay is available"),
+                        I18n.trFor("dmsClock", "Audio preview failed"),
+                        I18n.trFor("dmsClock", "Ensure pw-play or paplay is available"),
                         "",
                         "dmsClock"
                     );
@@ -322,8 +322,8 @@ PluginSettings {
         SelectionSetting {
             id: ringModeSetting
             settingKey: modeGroup.modeKey + "RingMode"
-            label: I18n.tr("Ring Mode")
-            description: I18n.tr("Choose whether audio loops until dismissed, chimes once, or stays silent")
+            label: I18n.trFor("dmsClock", "Ring Mode")
+            description: I18n.trFor("dmsClock", "Choose whether audio loops until dismissed, chimes once, or stays silent")
             defaultValue: modeGroup.defaultRingMode
             options: root.ringModeOptions
         }
@@ -331,8 +331,8 @@ PluginSettings {
         SelectionSetting {
             id: soundSetting
             settingKey: modeGroup.modeKey + "Sound"
-            label: I18n.tr("System Sound")
-            description: I18n.tr("Discovered freedesktop audio cues from /usr/share/sounds/freedesktop/stereo")
+            label: I18n.trFor("dmsClock", "System Sound")
+            description: I18n.trFor("dmsClock", "Discovered freedesktop audio cues from /usr/share/sounds/freedesktop/stereo")
             defaultValue: modeGroup.defaultSound
             options: modeGroup.resolvedSoundOptions
         }
@@ -340,9 +340,9 @@ PluginSettings {
         StringSetting {
             id: customSoundSetting
             settingKey: modeGroup.modeKey + "CustomSoundPath"
-            label: I18n.tr("Custom Audio File (Optional)")
-            description: I18n.tr("Absolute path to a local audio file (.oga, .ogg, .wav, .mp3, .flac). Overrides the system sound when valid; leave blank to use the system sound.")
-            placeholder: I18n.tr("/home/user/Sounds/alert.oga")
+            label: I18n.trFor("dmsClock", "Custom Audio File (Optional)")
+            description: I18n.trFor("dmsClock", "Absolute path to a local audio file (.oga, .ogg, .wav, .mp3, .flac). Overrides the system sound when valid; leave blank to use the system sound.")
+            placeholder: I18n.trFor("dmsClock", "/home/user/Sounds/alert.oga")
             defaultValue: ""
         }
 
@@ -400,12 +400,12 @@ PluginSettings {
                         text: {
                             const label = SettingsMod.formatSoundPresetLabel(modeGroup.soundResolution.path);
                             if (modeGroup.soundResolution.customPathInvalid)
-                                return I18n.tr("Invalid custom path — falling back to %1").arg(label);
+                                return I18n.trFor("dmsClock", "Invalid custom path — falling back to %1").arg(label);
                             if (modeGroup.soundResolution.source === "custom")
-                                return I18n.tr("Custom sound: %1").arg(modeGroup.soundResolution.path);
+                                return I18n.trFor("dmsClock", "Custom sound: %1").arg(modeGroup.soundResolution.path);
                             if (ringModeSetting.value === "silent")
-                                return I18n.tr("Silent mode (preview: %1)").arg(label);
-                            return I18n.tr("Active sound: %1").arg(label);
+                                return I18n.trFor("dmsClock", "Silent mode (preview: %1)").arg(label);
+                            return I18n.trFor("dmsClock", "Active sound: %1").arg(label);
                         }
                     }
                 }
@@ -413,7 +413,7 @@ PluginSettings {
                 DButton {
                     id: clearCustomBtn
                     visible: (customSoundSetting.value || "").trim().length > 0
-                    text: I18n.tr("Clear")
+                    text: I18n.trFor("dmsClock", "Clear")
                     variant: "text"
                     buttonHeight: Theme.buttonHeightXS
                     anchors.verticalCenter: parent.verticalCenter
@@ -425,7 +425,7 @@ PluginSettings {
 
                 DButton {
                     id: testBtn
-                    text: modeGroup.isModePreviewPlaying ? I18n.tr("Stop") : I18n.tr("Test Sound")
+                    text: modeGroup.isModePreviewPlaying ? I18n.trFor("dmsClock", "Stop") : I18n.trFor("dmsClock", "Test Sound")
                     iconName: modeGroup.isModePreviewPlaying ? "stop" : "play_arrow"
                     variant: modeGroup.isModePreviewPlaying ? "filled" : "tonal"
                     buttonHeight: Theme.buttonHeightXS
@@ -454,8 +454,8 @@ PluginSettings {
         SelectionSetting {
             id: urgencySetting
             settingKey: modeGroup.modeKey + "Urgency"
-            label: I18n.tr("Notification Urgency")
-            description: I18n.tr("Desktop notification priority level when this alert fires")
+            label: I18n.trFor("dmsClock", "Notification Urgency")
+            description: I18n.trFor("dmsClock", "Desktop notification priority level when this alert fires")
             defaultValue: modeGroup.defaultUrgency
             options: root.urgencyOptions
         }
@@ -463,7 +463,7 @@ PluginSettings {
         ToggleSetting {
             id: interactiveSetting
             settingKey: modeGroup.modeKey + "InteractiveActions"
-            label: I18n.tr("Interactive Notification Actions")
+            label: I18n.trFor("dmsClock", "Interactive Notification Actions")
             description: modeGroup.interactiveDescription
             defaultValue: true
         }
@@ -471,8 +471,8 @@ PluginSettings {
         ToggleSetting {
             id: bypassDndSetting
             settingKey: modeGroup.modeKey + "BypassDnd"
-            label: I18n.tr("Bypass Do Not Disturb")
-            description: I18n.tr("Play alert sound and elevate notification urgency even while Do Not Disturb is active")
+            label: I18n.trFor("dmsClock", "Bypass Do Not Disturb")
+            description: I18n.trFor("dmsClock", "Play alert sound and elevate notification urgency even while Do Not Disturb is active")
             defaultValue: modeGroup.defaultBypassDnd
         }
     }
@@ -484,7 +484,7 @@ PluginSettings {
 
         StyledText {
             width: parent.width
-            text: I18n.tr("DMS Clock Settings")
+            text: I18n.trFor("dmsClock", "DMS Clock Settings")
             font.pixelSize: Theme.fontSizeXLarge
             font.weight: Theme.fontWeightBold
             color: Theme.surfaceText
@@ -492,7 +492,7 @@ PluginSettings {
 
         StyledText {
             width: parent.width
-            text: I18n.tr("Configure alerts, sounds, timing behavior, and shell surfaces. Changes apply immediately.")
+            text: I18n.trFor("dmsClock", "Configure alerts, sounds, timing behavior, and shell surfaces. Changes apply immediately.")
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.surfaceVariantText
             wrapMode: Text.WordWrap
@@ -529,47 +529,47 @@ PluginSettings {
 
             SectionHeader {
                 iconName: "widgets"
-                title: I18n.tr("General & Surfaces")
-                subtitle: I18n.tr("Clock display format, DankBar pill visibility, and optional Clock sub-tabs")
+                title: I18n.trFor("dmsClock", "General & Surfaces")
+                subtitle: I18n.trFor("dmsClock", "Clock display format, DankBar pill visibility, and optional Clock sub-tabs")
             }
 
             SectionDivider {}
 
             SelectionSetting {
                 settingKey: "timeFormatOverride"
-                label: I18n.tr("Time Format")
-                description: I18n.tr("Follow DMS system clock format or force 12-hour / 24-hour display")
+                label: I18n.trFor("dmsClock", "Time Format")
+                description: I18n.trFor("dmsClock", "Follow DMS system clock format or force 12-hour / 24-hour display")
                 defaultValue: "system"
                 options: [
-                    { label: I18n.tr("Follow DMS"), value: "system" },
-                    { label: I18n.tr("12-hour"), value: "12h" },
-                    { label: I18n.tr("24-hour"), value: "24h" }
+                    { label: I18n.trFor("dmsClock", "Follow DMS"), value: "system" },
+                    { label: I18n.trFor("dmsClock", "12-hour"), value: "12h" },
+                    { label: I18n.trFor("dmsClock", "24-hour"), value: "24h" }
                 ]
             }
 
             SelectionSetting {
                 settingKey: "barVisibility"
-                label: I18n.tr("DankBar Pill Visibility")
-                description: I18n.tr("Control when the Clock pill appears in DankBar")
+                label: I18n.trFor("dmsClock", "DankBar Pill Visibility")
+                description: I18n.trFor("dmsClock", "Control when the Clock pill appears in DankBar")
                 defaultValue: "auto"
                 options: [
-                    { label: I18n.tr("Auto when active / ringing"), value: "auto" },
-                    { label: I18n.tr("Always"), value: "always" },
-                    { label: I18n.tr("Hidden"), value: "hidden" }
+                    { label: I18n.trFor("dmsClock", "Auto when active / ringing"), value: "auto" },
+                    { label: I18n.trFor("dmsClock", "Always"), value: "always" },
+                    { label: I18n.trFor("dmsClock", "Hidden"), value: "hidden" }
                 ]
             }
 
             ToggleSetting {
                 settingKey: "showWorldClockTab"
-                label: I18n.tr("Show World Clock Tab")
-                description: I18n.tr("Display the World Clock sub-tab inside the DDash Clock tab")
+                label: I18n.trFor("dmsClock", "Show World Clock Tab")
+                description: I18n.trFor("dmsClock", "Display the World Clock sub-tab inside the DDash Clock tab")
                 defaultValue: true
             }
 
             ToggleSetting {
                 settingKey: "showPomodoroTab"
-                label: I18n.tr("Show Pomodoro Tab")
-                description: I18n.tr("Display the Pomodoro focus sub-tab inside the DDash Clock tab")
+                label: I18n.trFor("dmsClock", "Show Pomodoro Tab")
+                description: I18n.trFor("dmsClock", "Display the Pomodoro focus sub-tab inside the DDash Clock tab")
                 defaultValue: true
             }
         }
@@ -594,14 +594,14 @@ PluginSettings {
 
             SectionHeader {
                 iconName: "alarm"
-                title: I18n.tr("Alarms")
-                subtitle: I18n.tr("Alert ring behavior, sound selection, snooze duration, and wake-from-sleep grace")
+                title: I18n.trFor("dmsClock", "Alarms")
+                subtitle: I18n.trFor("dmsClock", "Alert ring behavior, sound selection, snooze duration, and wake-from-sleep grace")
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("ALARM ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "ALARM ALERTS & SOUND")
             }
 
             AlertModeControls {
@@ -610,19 +610,19 @@ PluginSettings {
                 defaultSound: "alarm-clock-elapsed"
                 defaultUrgency: "critical"
                 defaultBypassDnd: true
-                interactiveDescription: I18n.tr("Include Snooze and Dismiss action buttons on alarm notifications")
+                interactiveDescription: I18n.trFor("dmsClock", "Include Snooze and Dismiss action buttons on alarm notifications")
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("TIMING & WAKE RECOVERY")
+                text: I18n.trFor("dmsClock", "TIMING & WAKE RECOVERY")
             }
 
             SliderSetting {
                 settingKey: "snoozeDurationMinutes"
-                label: I18n.tr("Snooze Duration")
-                description: I18n.tr("Minutes to delay an alarm when snoozed")
+                label: I18n.trFor("dmsClock", "Snooze Duration")
+                description: I18n.trFor("dmsClock", "Minutes to delay an alarm when snoozed")
                 defaultValue: 10
                 minimum: 1
                 maximum: 60
@@ -631,8 +631,8 @@ PluginSettings {
 
             SliderSetting {
                 settingKey: "alarmAutoStopMinutes"
-                label: I18n.tr("Safety Auto-Stop Timeout")
-                description: I18n.tr("Automatically silence an unattended ringing alarm after this duration")
+                label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
+                description: I18n.trFor("dmsClock", "Automatically silence an unattended ringing alarm after this duration")
                 defaultValue: 5
                 minimum: 1
                 maximum: 60
@@ -641,8 +641,8 @@ PluginSettings {
 
             SliderSetting {
                 settingKey: "missedAlarmGraceMinutes"
-                label: I18n.tr("Missed-Alarm Grace Window")
-                description: I18n.tr("Ring immediately if the system wakes within this window after a scheduled alarm; older alarms show a Missed Alarm notice (0 disables grace ringing)")
+                label: I18n.trFor("dmsClock", "Missed-Alarm Grace Window")
+                description: I18n.trFor("dmsClock", "Ring immediately if the system wakes within this window after a scheduled alarm; older alarms show a Missed Alarm notice (0 disables grace ringing)")
                 defaultValue: 5
                 minimum: 0
                 maximum: 60
@@ -670,14 +670,14 @@ PluginSettings {
 
             SectionHeader {
                 iconName: "hourglass_bottom"
-                title: I18n.tr("Timers")
-                subtitle: I18n.tr("Countdown completion alerts, sound preview, safety timeout, and negative overtime")
+                title: I18n.trFor("dmsClock", "Timers")
+                subtitle: I18n.trFor("dmsClock", "Countdown completion alerts, sound preview, safety timeout, and negative overtime")
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("TIMER ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "TIMER ALERTS & SOUND")
             }
 
             AlertModeControls {
@@ -686,19 +686,19 @@ PluginSettings {
                 defaultSound: "alarm-clock-elapsed"
                 defaultUrgency: "normal"
                 defaultBypassDnd: false
-                interactiveDescription: I18n.tr("Include +1 min and Dismiss action buttons on timer notifications")
+                interactiveDescription: I18n.trFor("dmsClock", "Include +1 min and Dismiss action buttons on timer notifications")
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("TIMER BEHAVIOR")
+                text: I18n.trFor("dmsClock", "TIMER BEHAVIOR")
             }
 
             SliderSetting {
                 settingKey: "timerAutoStopMinutes"
-                label: I18n.tr("Safety Auto-Stop Timeout")
-                description: I18n.tr("Automatically stop unattended ringing timer and Pomodoro alerts after this duration")
+                label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
+                description: I18n.trFor("dmsClock", "Automatically stop unattended ringing timer and Pomodoro alerts after this duration")
                 defaultValue: 5
                 minimum: 1
                 maximum: 60
@@ -707,8 +707,8 @@ PluginSettings {
 
             ToggleSetting {
                 settingKey: "timerOvertimeEnabled"
-                label: I18n.tr("Count Negative Overtime")
-                description: I18n.tr("Show elapsed overtime (e.g. -00:15) while a completed timer is ringing")
+                label: I18n.trFor("dmsClock", "Count Negative Overtime")
+                description: I18n.trFor("dmsClock", "Show elapsed overtime (e.g. -00:15) while a completed timer is ringing")
                 defaultValue: true
             }
         }
@@ -733,20 +733,20 @@ PluginSettings {
 
             SectionHeader {
                 iconName: "self_improvement"
-                title: I18n.tr("Pomodoro")
-                subtitle: I18n.tr("Focus and break intervals, cycle automation, auto Do Not Disturb, and completion alerts")
+                title: I18n.trFor("dmsClock", "Pomodoro")
+                subtitle: I18n.trFor("dmsClock", "Focus and break intervals, cycle automation, auto Do Not Disturb, and completion alerts")
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("FOCUS & BREAK CYCLE")
+                text: I18n.trFor("dmsClock", "FOCUS & BREAK CYCLE")
             }
 
             SliderSetting {
                 settingKey: "pomodoroWorkMinutes"
-                label: I18n.tr("Work Duration")
-                description: I18n.tr("Length of each focused Work session")
+                label: I18n.trFor("dmsClock", "Work Duration")
+                description: I18n.trFor("dmsClock", "Length of each focused Work session")
                 defaultValue: 25
                 minimum: 1
                 maximum: 180
@@ -755,8 +755,8 @@ PluginSettings {
 
             SliderSetting {
                 settingKey: "pomodoroShortBreakMinutes"
-                label: I18n.tr("Short Break Duration")
-                description: I18n.tr("Length of Short Breaks between Work sessions")
+                label: I18n.trFor("dmsClock", "Short Break Duration")
+                description: I18n.trFor("dmsClock", "Length of Short Breaks between Work sessions")
                 defaultValue: 5
                 minimum: 1
                 maximum: 60
@@ -765,8 +765,8 @@ PluginSettings {
 
             SliderSetting {
                 settingKey: "pomodoroLongBreakMinutes"
-                label: I18n.tr("Long Break Duration")
-                description: I18n.tr("Length of the Long Break after completing a full Work cycle")
+                label: I18n.trFor("dmsClock", "Long Break Duration")
+                description: I18n.trFor("dmsClock", "Length of the Long Break after completing a full Work cycle")
                 defaultValue: 15
                 minimum: 1
                 maximum: 90
@@ -775,8 +775,8 @@ PluginSettings {
 
             SliderSetting {
                 settingKey: "pomodoroSessionsPerCycle"
-                label: I18n.tr("Sessions per Cycle")
-                description: I18n.tr("Completed Work sessions required before triggering a Long Break")
+                label: I18n.trFor("dmsClock", "Sessions per Cycle")
+                description: I18n.trFor("dmsClock", "Completed Work sessions required before triggering a Long Break")
                 defaultValue: 4
                 minimum: 1
                 maximum: 12
@@ -785,22 +785,22 @@ PluginSettings {
 
             ToggleSetting {
                 settingKey: "pomodoroAutoAdvance"
-                label: I18n.tr("Auto-Advance Phases")
-                description: I18n.tr("Automatically start the next Work or Break phase as soon as the current phase completes")
+                label: I18n.trFor("dmsClock", "Auto-Advance Phases")
+                description: I18n.trFor("dmsClock", "Automatically start the next Work or Break phase as soon as the current phase completes")
                 defaultValue: false
             }
 
             ToggleSetting {
                 settingKey: "pomodoroAutoDnd"
-                label: I18n.tr("Auto Do Not Disturb During Work")
-                description: I18n.tr("Enable DMS Do Not Disturb during active Work sessions and restore your prior DND state on pause, reset, or break")
+                label: I18n.trFor("dmsClock", "Auto Do Not Disturb During Work")
+                description: I18n.trFor("dmsClock", "Enable DMS Do Not Disturb during active Work sessions and restore your prior DND state on pause, reset, or break")
                 defaultValue: false
             }
 
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.tr("POMODORO ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "POMODORO ALERTS & SOUND")
             }
 
             AlertModeControls {
@@ -809,7 +809,7 @@ PluginSettings {
                 defaultSound: "complete"
                 defaultUrgency: "normal"
                 defaultBypassDnd: false
-                interactiveDescription: I18n.tr("Include a Dismiss action button on Pomodoro phase completion notifications")
+                interactiveDescription: I18n.trFor("dmsClock", "Include a Dismiss action button on Pomodoro phase completion notifications")
             }
         }
     }

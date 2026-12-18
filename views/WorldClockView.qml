@@ -139,7 +139,7 @@ Item {
 
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("Local Time")
+                            text: I18n.trFor("dmsClock", "Local Time")
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: localCard.mutedColor
@@ -192,7 +192,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     variant: root.pickerOpen ? "outlined" : "tonal"
                     iconName: root.pickerOpen ? "close" : "add"
-                    text: root.pickerOpen ? I18n.tr("Done") : I18n.tr("Add city")
+                    text: root.pickerOpen ? I18n.trFor("dmsClock", "Done") : I18n.trFor("dmsClock", "Add city")
                     onClicked: {
                         root.pickerOpen = !root.pickerOpen;
                         if (root.pickerOpen) {
@@ -222,7 +222,7 @@ Item {
                 DSearchField {
                     id: searchField
                     width: parent.width
-                    placeholderText: I18n.tr("Search cities, countries, or offsets (e.g. Tokyo, UTC+9)")
+                    placeholderText: I18n.trFor("dmsClock", "Search cities, countries, or offsets (e.g. Tokyo, UTC+9)")
                     text: root.searchQuery
                     onTextEdited: root.searchQuery = text
                     onCleared: root.searchQuery = ""
@@ -231,8 +231,8 @@ Item {
                 StyledText {
                     width: parent.width
                     text: root.searchQuery.trim() === ""
-                        ? I18n.tr("Popular cities (offline catalog)")
-                        : I18n.tr("%1 matching cities").arg(root.searchResults.length)
+                        ? I18n.trFor("dmsClock", "Popular cities (offline catalog)")
+                        : I18n.trFor("dmsClock", "%1 matching cities").arg(root.searchResults.length)
                     font.pixelSize: Theme.fontSizeSmall
                     color: pickerCard.mutedColor
                 }
@@ -243,7 +243,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     topPadding: Theme.spacingM
                     bottomPadding: Theme.spacingM
-                    text: I18n.tr("No cities match \"%1\"").arg(root.searchQuery.trim())
+                    text: I18n.trFor("dmsClock", "No cities match \"%1\"").arg(root.searchQuery.trim())
                     font.pixelSize: Theme.fontSizeMedium
                     color: pickerCard.mutedColor
                 }
@@ -314,7 +314,7 @@ Item {
                                     variant: resultRow.alreadyAdded ? "text" : "tonal"
                                     enabled: !resultRow.alreadyAdded
                                     iconName: resultRow.alreadyAdded ? "check" : "add"
-                                    text: resultRow.alreadyAdded ? I18n.tr("Added") : I18n.tr("Add")
+                                    text: resultRow.alreadyAdded ? I18n.trFor("dmsClock", "Added") : I18n.trFor("dmsClock", "Add")
                                     onClicked: {
                                         if (root.daemon) {
                                             root.daemon.addWorldClock(resultRow.modelData.id);
@@ -350,7 +350,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("No world clocks yet")
+                    text: I18n.trFor("dmsClock", "No world clocks yet")
                     font.pixelSize: Theme.fontSizeLarge
                     font.weight: Theme.fontWeightMedium
                     color: emptyCard.contentColor
@@ -358,7 +358,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.tr("Add cities to compare times, DST offsets, and day differences offline.")
+                    text: I18n.trFor("dmsClock", "Add cities to compare times, DST offsets, and day differences offline.")
                     font.pixelSize: Theme.fontSizeSmall
                     color: emptyCard.mutedColor
                 }
@@ -494,7 +494,7 @@ Item {
                                     size: "s"
                                     widthMode: "narrow"
                                     enabled: cityCard.index > 0
-                                    tooltipText: I18n.tr("Move up")
+                                    tooltipText: I18n.trFor("dmsClock", "Move up")
                                     onClicked: {
                                         if (root.daemon) {
                                             root.daemon.reorderWorldClock(cityCard.index, cityCard.index - 1);
@@ -507,7 +507,7 @@ Item {
                                     size: "s"
                                     widthMode: "narrow"
                                     enabled: cityCard.index < root.cityDisplays.length - 1
-                                    tooltipText: I18n.tr("Move down")
+                                    tooltipText: I18n.trFor("dmsClock", "Move down")
                                     onClicked: {
                                         if (root.daemon) {
                                             root.daemon.reorderWorldClock(cityCard.index, cityCard.index + 1);
@@ -519,7 +519,7 @@ Item {
                                     iconName: "delete_outline"
                                     size: "s"
                                     widthMode: "narrow"
-                                    tooltipText: I18n.tr("Remove city")
+                                    tooltipText: I18n.trFor("dmsClock", "Remove city")
                                     onClicked: {
                                         if (root.daemon) {
                                             root.daemon.removeWorldClock(cityCard.modelData.id);

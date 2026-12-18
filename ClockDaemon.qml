@@ -337,6 +337,8 @@ QtObject {
             const entry = _activeNotifications[key];
             if (entry) {
                 entry.dismissed = true;
+                if (entry.notifId > 0)
+                    _dismissSystemNotification(key, entry.notifId);
                 if (entry.process) {
                     entry.process.running = false;
                     entry.process.destroy();
@@ -778,23 +780,35 @@ QtObject {
         return ClockEngineMod.getPomodoroProgress(root.pomodoro, effectiveNow);
     }
 
-    function getStatusJson() {
+    function quickItems(projection, now) {
+        return ClockEngineMod.quickItems(clockState, projection, now);
+    }
+
+    function getSurfaceProjection(now, pausedTimerId) {
         const engine = _ensureEngine();
-        const snap = engine.getSnapshot(Date.now());
-        return JSON.stringify({
-            pluginId: root.pluginId || "dmsClock",
-            activeSubTab: snap.activeSubTab,
-            visibleSubTabs: snap.visibleSubTabs,
-            hasActiveWork: snap.hasActiveWork,
-            barVisible: snap.barVisible,
-            ringingCount: snap.ringingAlerts.length,
-            alarmCount: snap.state.alarms.length,
-            worldClockCount: snap.state.worldClocks.length,
-            timerCount: snap.state.timers.length,
-            stopwatchRunning: snap.state.stopwatch.running,
-            pomodoroStatus: snap.state.pomodoro.status,
-            pomodoroPhase: snap.state.pomodoro.phase
+        const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        return engine.getSurfaceProjection(effectiveNow, root.use24HourClock, {
+            localTimezoneAbbr: root.localTimezoneAbbr,
+            pausedTimerId: pausedTimerId
         });
+    }
+
+    function handleIpc(command, args) {
+        const engine = _ensureEngine();
+        const result = engine.handleIpc(
+            command,
+            Array.isArray(args) ? args : [],
+            Date.now(),
+            root.use24HourClock
+        );
+        if (result && Array.isArray(result.effects) && result.effects.length > 0) {
+            _commitResult(result);
+        }
+        return result ? result.response : "ERROR: IPC engine unavailable";
+    }
+
+    function getStatusJson() {
+        return handleIpc("status", []);
     }
 
     onPluginServiceChanged: {
@@ -930,8 +944,8 @@ QtObject {
                         root._previewUsingFallbackPlayer = false;
                         root._previewUsingFallbackSound = true;
                         ToastService.showWarning(
-                            I18n.tr("Could not play selected sound"),
-                            I18n.tr("Falling back to default alert sound"),
+                            I18n.trFor("dmsClock", "Could not play selected sound"),
+                            I18n.trFor("dmsClock", "Falling back to default alert sound"),
                             "",
                             "dmsClock"
                         );
@@ -941,8 +955,8 @@ QtObject {
                     root.previewPlaying = false;
                     root.previewSoundPath = "";
                     ToastService.showError(
-                        I18n.tr("Audio preview failed"),
-                        I18n.tr("Ensure pw-play or paplay is available"),
+                        I18n.trFor("dmsClock", "Audio preview failed"),
+                        I18n.trFor("dmsClock", "Ensure pw-play or paplay is available"),
                         "",
                         "dmsClock"
                     );
@@ -1025,16 +1039,57 @@ QtObject {
         }
     }
 
+    // Quickshell IpcHandler enforces fixed arity on typed functions; pass "" for optional trailing args
+    // (e.g. `dms ipc call dmsClock openTab ""` or `dms ipc call dmsClock timerStart 300 ""`).
     readonly property IpcHandler _ipcHandler: IpcHandler {
         target: "dmsClock"
 
-        function status(): string {
-            return root.getStatusJson();
+        function openTab(tab: string): string {
+            return root.handleIpc("openTab", [tab]);
         }
 
-        function openTab(subTab: string): string {
-            root.openClockTab(subTab || undefined);
-            return "OK";
+        function timerStart(duration: string, label: string): string {
+            return root.handleIpc("timerStart", [duration, label]);
+        }
+
+        function timerPauseAll(): string {
+            return root.handleIpc("timerPauseAll", []);
+        }
+
+        function stopwatchToggle(): string {
+            return root.handleIpc("stopwatchToggle", []);
+        }
+
+        function stopwatchLap(): string {
+            return root.handleIpc("stopwatchLap", []);
+        }
+
+        function stopwatchReset(): string {
+            return root.handleIpc("stopwatchReset", []);
+        }
+
+        function pomodoroToggle(): string {
+            return root.handleIpc("pomodoroToggle", []);
+        }
+
+        function pomodoroSkip(): string {
+            return root.handleIpc("pomodoroSkip", []);
+        }
+
+        function snooze(): string {
+            return root.handleIpc("snooze", []);
+        }
+
+        function dismiss(): string {
+            return root.handleIpc("dismiss", []);
+        }
+
+        function dismissAll(): string {
+            return root.handleIpc("dismissAll", []);
+        }
+
+        function status(): string {
+            return root.handleIpc("status", []);
         }
     }
 }

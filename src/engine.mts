@@ -8,7 +8,10 @@ import type {
   EngineActionResult,
   EngineCommand,
   EngineEffect,
+  IpcActionResult,
   RingingAlert,
+  SurfaceProjection,
+  SurfaceProjectionOptions,
 } from "./types.mjs";
 import {
   getVisibleSubTabs,
@@ -84,6 +87,8 @@ import {
   toggleAlarmItem,
   updateAlarmItem,
 } from "./alarms.mjs";
+import { computeSurfaceProjection } from "./projections.mjs";
+import { executeIpcCommand } from "./ipc.mjs";
 
 export {
   ONE_MINUTE_MS,
@@ -174,6 +179,13 @@ export {
   isValidAlarmTime,
   normalizeWeekdays,
 } from "./alarms.mjs";
+
+export { computeSurfaceProjection, quickItems } from "./projections.mjs";
+export {
+  IPC_COMMANDS,
+  buildIpcStatusPayload,
+  parseIpcSubTab,
+} from "./ipc.mjs";
 
 function computeHasActiveWork(state: ClockPersistedState): boolean {
   if (state.activeAlerts.length > 0) {
@@ -1294,6 +1306,32 @@ export class ClockEngine {
       snapshot: this.getSnapshot(effectiveNow),
       effects: effects,
     };
+  }
+
+  getSurfaceProjection(
+    nowMs?: number,
+    use24Hour?: boolean,
+    options?: SurfaceProjectionOptions,
+  ): SurfaceProjection {
+    const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
+    return computeSurfaceProjection(
+      this._state,
+      this._settings,
+      effectiveNow,
+      use24Hour,
+      options,
+    );
+  }
+  public handleIpc(
+    command: string,
+    args?: readonly unknown[],
+    nowMs?: number,
+    use24Hour?: boolean,
+  ): IpcActionResult {
+    const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
+    this._nowMs = effectiveNow;
+    const safeArgs = Array.isArray(args) ? args : [];
+    return executeIpcCommand(this, command, safeArgs, effectiveNow, use24Hour);
   }
 }
 
