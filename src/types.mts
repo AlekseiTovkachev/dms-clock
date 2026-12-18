@@ -62,6 +62,52 @@ export interface WorldClockCity {
   abbr: string;
 }
 
+export interface WorldClockCatalogEntry {
+  id: string;
+  city: string;
+  country: string;
+  iana: string;
+  standardOffsetMinutes: number;
+  aliases?: string[];
+}
+
+export interface WorldClockSearchOptions {
+  limit?: number;
+}
+
+export interface ResolvedTimezoneInfo {
+  offsetMinutes: number;
+  abbr: string;
+}
+
+export interface WorldClockDisplay {
+  id: string;
+  city: string;
+  country: string;
+  iana: string;
+  timeDigits: string;
+  period: string;
+  displayTime: string;
+  dayDelta: number;
+  dayDeltaLabel: string;
+  relativeOffsetMinutes: number;
+  relativeOffsetLabel: string;
+  utcOffsetLabel: string;
+  abbr: string;
+  resolvedOffsetMinutes: number;
+  isFallbackOffset: boolean;
+}
+
+export interface LocalClockDisplay {
+  timeDigits: string;
+  period: string;
+  displayTime: string;
+  dateLabel: string;
+  utcOffsetLabel: string;
+  abbr: string;
+  offsetMinutes: number;
+}
+
 export interface TimerPreset {
   id: string;
   label: string;
@@ -166,9 +212,22 @@ export type EngineEffect =
       details?: string;
     };
 
+export interface AddWorldClockInput {
+  id?: string;
+  city: string;
+  country?: string;
+  iana: string;
+  offsetMinutes?: number | null;
+  abbr?: string;
+}
+
 export type EngineCommand =
   | { type: "setActiveSubTab"; subTab: SubTabId }
   | { type: "openTab"; subTab?: SubTabId }
+  | { type: "addWorldClock"; catalogId?: string; city?: AddWorldClockInput }
+  | { type: "removeWorldClock"; id: string }
+  | { type: "reorderWorldClock"; fromIndex: number; toIndex: number }
+  | { type: "applyTimezoneOffsets"; offsets: Record<string, ResolvedTimezoneInfo> }
   | { type: "stopwatchStart" }
   | { type: "stopwatchPause" }
   | { type: "stopwatchToggle" }

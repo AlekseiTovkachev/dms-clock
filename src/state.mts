@@ -15,6 +15,7 @@ import type {
   WorldClockCity,
 } from "./types.mjs";
 import { createDefaultSettings, resolveVisibleSubTab } from "./settings.mjs";
+import { isValidIanaTimezone } from "./worldClock.mjs";
 
 export const STATE_SCHEMA_VERSION = 1;
 
@@ -142,7 +143,7 @@ function sanitizeWorldClocks(raw: unknown): WorldClockCity[] {
       !item["id"] ||
       typeof item["city"] !== "string" ||
       typeof item["iana"] !== "string" ||
-      !item["iana"]
+      !isValidIanaTimezone(item["iana"])
     ) {
       continue;
     }
