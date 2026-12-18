@@ -326,6 +326,8 @@ export type EngineCommand =
     }
   | { type: "toggleAlarm"; id: string; enabled?: boolean }
   | { type: "deleteAlarm"; id: string }
+  | { type: "undoAlarmDelete"; id: string }
+  | { type: "undoStopwatchReset" }
   | { type: "snoozeAlarm"; id: string; durationMinutes?: number }
   | { type: "cancelAlarmSnooze"; id: string }
   // Stopwatch (#4)

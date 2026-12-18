@@ -145,6 +145,8 @@ export class ClockEngine {
   private _settings: ClockSettings;
   private _state: ClockPersistedState;
   private _nowMs: number;
+  private _deletedAlarm?: { alarm: ClockPersistedState["alarms"][number]; index: number; until: number };
+  private _resetStopwatch?: { state: ClockPersistedState["stopwatch"]; until: number };
   private _idCounter = 0;
   private _dndActive = false;
   private _systemUse24Hour = true;
@@ -364,6 +366,7 @@ export class ClockEngine {
 
   private _applyStopwatch(res: StopwatchTransitionResult): boolean {
     if (!res.changed) return false;
+    this._resetStopwatch = undefined;
     this._state.stopwatch = res.state;
     return true;
   }
@@ -414,6 +417,8 @@ export class ClockEngine {
     this._nowMs = now;
     this._lastTimezoneBucket = getTimezoneRefreshBucket(now);
     this._lastAudioStream = { ...SILENT_AUDIO_STREAM };
+    this._deletedAlarm = undefined;
+    this._resetStopwatch = undefined;
     this._state = hydratePersistedState(rawState, this._settings);
 
     const effects: EngineEffect[] = [];
@@ -453,6 +458,8 @@ export class ClockEngine {
     const now = this._nowMs;
     const effects: EngineEffect[] = [];
 
+    if (this._resetStopwatch && now >= this._resetStopwatch.until) this._resetStopwatch = undefined;
+    if (this._deletedAlarm && now >= this._deletedAlarm.until) this._deletedAlarm = undefined;
     const bucket = getTimezoneRefreshBucket(now);
     if (bucket !== this._lastTimezoneBucket) {
       this._lastTimezoneBucket = bucket;
@@ -625,12 +632,26 @@ export class ClockEngine {
         }
         break;
       }
-      case "deleteAlarm":
-        if (deleteAlarmItem(this._state.alarms, command.id)) {
+      case "undoAlarmDelete": {
+        const saved = this._deletedAlarm;
+        if (saved && saved.alarm.id === command.id && now < saved.until &&
+            !this._state.alarms.some(a => a.id === command.id)) {
+          this._state.alarms.splice(saved.index, 0, saved.alarm);
+          this._deletedAlarm = undefined;
+          mutated = true;
+        }
+        break;
+      }
+      case "deleteAlarm": {
+        const index = this._state.alarms.findIndex(a => a.id === command.id);
+        const alarm = this._state.alarms[index];
+        if (alarm && deleteAlarmItem(this._state.alarms, command.id)) {
+          this._deletedAlarm = { alarm, index, until: now + 8000 };
           this._dismissAlertBySource("alarm", command.id, effects);
           mutated = true;
         }
         break;
+      }
       case "snoozeAlarm":
         mutated = this._snoozeAlarmById(command.id, command.durationMinutes, now, effects);
         break;
@@ -649,8 +670,16 @@ export class ClockEngine {
       case "stopwatchLap":
         mutated = this._applyStopwatch(recordStopwatchLap(this._state.stopwatch, now));
         break;
-      case "stopwatchReset":
+      case "stopwatchReset": {
+        const state = pauseStopwatch(this._state.stopwatch, now).state;
         mutated = this._applyStopwatch(resetStopwatch(this._state.stopwatch));
+        if (mutated && state.laps.length) this._resetStopwatch = { state, until: now + 8000 };
+        break;
+      }
+      case "undoStopwatchReset":
+        if (this._resetStopwatch && now < this._resetStopwatch.until) {
+          mutated = this._applyStopwatch({ state: this._resetStopwatch.state, changed: true });
+        }
         break;
       case "stopwatchCopyLaps": {
         const laps = this._state.stopwatch.laps;

@@ -107,6 +107,8 @@ Item {
         const targetId = editingAlarmId;
         closeEditor();
         daemon.deleteAlarm(targetId);
+        undoDelete.alarmId = targetId;
+        undoDelete.restart();
     }
 
     function setEditorHourFromDisplay(displayVal) {
@@ -152,10 +154,24 @@ Item {
         onTriggered: root.nowMs = Date.now()
     }
 
+    Timer { id: undoDelete; interval: 8000; property string alarmId }
+
     ColumnLayout {
         id: mainColumn
         anchors.fill: parent
         spacing: Theme.spacingM
+
+        DButton {
+            visible: undoDelete.running && !root.editorOpen
+            Layout.alignment: Qt.AlignHCenter
+            text: I18n.trFor("dmsClock", "Undo alarm deletion")
+            iconName: "undo"
+            variant: "text"
+            onClicked: {
+                root.daemon.dispatch({ type: "undoAlarmDelete", id: undoDelete.alarmId });
+                undoDelete.stop();
+            }
+        }
 
         // Inline Alarm Creator / Editor Card
         DCard {
@@ -440,7 +456,9 @@ Item {
                             anchors.topMargin: 2
                             anchors.bottomMargin: 2
                             radius: Theme.cornerRadiusS
-                            color: rowClickArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
+                            border.width: rowClickArea.activeFocus ? 2 : 0
+                            border.color: Theme.primary
+                            color: rowClickArea.containsMouse || rowClickArea.activeFocus ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
                         }
 
                         MouseArea {
@@ -451,14 +469,30 @@ Item {
                             anchors.right: rowControls.left
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: if (alarmRow.alarm) root.openEditAlarmEditor(alarmRow.alarm)
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: I18n.trFor("dmsClock", "Edit alarm %1").arg(alarmRow.formattedTime.displayTime + " " + (alarmRow.alarm?.label ?? ""))
+                            function editAlarm() { if (alarmRow.alarm) root.openEditAlarmEditor(alarmRow.alarm); }
+                            Accessible.onPressAction: editAlarm()
+                            Keys.onReturnPressed: editAlarm()
+                            Keys.onEnterPressed: editAlarm()
+                            Keys.onSpacePressed: editAlarm()
+                            onClicked: editAlarm()
+                            DIcon {
+                                visible: rowClickArea.containsMouse || rowClickArea.activeFocus
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "edit"
+                                color: Theme.primary
+                                size: 16
+                            }
                         }
 
                         Column {
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingS
                             anchors.right: rowControls.left
-                            anchors.rightMargin: Theme.spacingM
+                            anchors.rightMargin: Theme.spacingM + 16
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
@@ -547,6 +581,7 @@ Item {
                             }
 
                             DToggle {
+                                Accessible.name: I18n.trFor("dmsClock", "Enable alarm %1").arg(alarmRow.formattedTime.displayTime)
                                 anchors.verticalCenter: parent.verticalCenter
                                 hideText: true
                                 checked: alarmRow.alarm?.enabled === true
