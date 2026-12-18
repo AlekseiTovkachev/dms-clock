@@ -117,7 +117,7 @@ ShellRoot {
                     alarms.editorMinute = 26
                     alarms.saveEditor()
                     check(daemon.alarms.length === 1 && daemon.alarms[0].minute === 26 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saving lost the alarm draft")
-                    daemon.toggleAlarm(daemon.alarms[0].id, false)
+                    check(!daemon.alarms[0].enabled, "Editing enabled a disabled alarm")
                     check(card.kind === "timer" && bar.effectiveVisible, "Running timer missing")
                     check(daemon.activeSubTab !== "timer", "Expected a different initial tab")
                     click(card)
@@ -265,6 +265,9 @@ ShellRoot {
                 case 32:
                     check(tab.height === emptyStopwatchHeight, "Panel did not shrink after reset")
                     checkBottomGap()
+                    click(findButton(tab, "Undo"))
+                    check(daemon.stopwatch.laps.length === 2 && !daemon.stopwatchRunning, "Undo lost laps")
+                    daemon.dispatch({type:"stopwatchReset"})
                     daemon.setActiveSubTab("pomodoro")
                     break
                 case 33:
@@ -371,14 +374,17 @@ ShellRoot {
                     click(findButton(tab, "Save"))
                     break
                 case 48:
-                    check(daemon.alarms.length === 1 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].enabled && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
                     check(!findItem(tab, item => item.iconName === "edit") && !findItem(tab, item => item.iconName === "delete"), "Alarm list should hide edit/delete icons")
                     daemon.saveAlarm({ hour: 9, minute: 30, label: "Standup", weekdays: [1, 2, 3, 4, 5], enabled: false })
                     checkBottomGap()
                     break
                 case 49:
                     check(daemon.alarms.length === 2, "Second alarm missing")
-                    click(findItem(tab, item => item.text === "Mon, Wed"))
+                    const editRow = findItem(tab, item => item.editAlarm && item.activeFocusOnTab)
+                    check(editRow && editRow.Accessible.name.includes("Edit alarm"), "Missing accessible alarm editor")
+                    editRow.forceActiveFocus()
+                    input.keyClick(Qt.Key_Return, Qt.NoModifier, 1)
                     break
                 case 50:
                     check(findButton(tab, "Delete"), "Edit alarm missing Delete button")
@@ -386,6 +392,9 @@ ShellRoot {
                     break
                 case 51:
                     check(daemon.alarms.length === 1, "Alarm delete failed")
+                    click(findButton(tab, "Undo alarm deletion"))
+                    check(daemon.alarms.length === 2, "Undo lost alarm")
+                    daemon.deleteAlarm(daemon.alarms[0].id)
                     daemon.deleteAlarm(daemon.alarms[0].id)
                     break
                 case 52:

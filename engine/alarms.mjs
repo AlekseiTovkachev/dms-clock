@@ -1,5 +1,5 @@
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DISPLAY_WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const identity = (text) => text;
 const MS_PER_DAY = 86400000;
 const pad2 = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
 const localDayNumber = (d) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / MS_PER_DAY);
@@ -57,18 +57,19 @@ export function formatAlarmTime(hour, minute, use24Hour) {
     const digits = `${h % 12 || 12}:${mm}`;
     return { timeDigits: digits, period, displayTime: `${digits} ${period}` };
 }
-export function formatWeekdaySummary(weekdays) {
+export function formatWeekdaySummary(weekdays, tr = identity, firstDay = 1) {
     const n = normalizeWeekdays(weekdays);
     if (n.length === 0)
-        return "One-time";
+        return tr("One-time");
     if (n.length === 7)
-        return "Every day";
+        return tr("Every day");
     const key = n.join(",");
     if (key === "1,2,3,4,5")
-        return "Weekdays";
+        return tr("Weekdays");
     if (key === "0,6")
-        return "Weekends";
-    return DISPLAY_WEEKDAY_ORDER.filter((d) => n.includes(d)).map((d) => SHORT_WEEKDAYS[d]).join(", ");
+        return tr("Weekends");
+    const order = (day) => (day - firstDay + 7) % 7;
+    return n.sort((a, b) => order(a) - order(b)).map(d => tr(SHORT_WEEKDAYS[d])).join(", ");
 }
 export function computeNextAlarmRingMs(alarm, nowMs) {
     if (!alarm)
@@ -91,31 +92,34 @@ export function computeNextAlarmRingMs(alarm, nowMs) {
     }
     return null;
 }
-function formatRelativeDuration(diffMs) {
+function formatRelativeDuration(diffMs, tr) {
     if (diffMs < 60000)
-        return "In less than 1m";
+        return tr("In less than 1m");
     const totalMin = Math.floor(diffMs / 60000);
     const d = Math.floor(totalMin / 1440);
     const h = Math.floor((totalMin % 1440) / 60);
     const m = totalMin % 60;
-    if (d > 0)
-        return h > 0 ? `In ${d}d ${h}h` : m > 0 ? `In ${d}d ${m}m` : `In ${d}d`;
-    if (h > 0)
-        return m > 0 ? `In ${h}h ${m}m` : `In ${h}h`;
-    return `In ${m}m`;
+    const parts = [];
+    if (d)
+        parts.push(tr("%1d").replace("%1", String(d)));
+    if (h)
+        parts.push(tr("%1h").replace("%1", String(h)));
+    if (m)
+        parts.push(tr("%1m").replace("%1", String(m)));
+    return tr("In %1").replace("%1", parts.join(" "));
 }
-export function formatNextRingPreview(alarm, nowMs, use24Hour) {
+export function formatNextRingPreview(alarm, nowMs, use24Hour, tr = identity) {
     const nextRingMs = computeNextAlarmRingMs(alarm, nowMs);
     if (nextRingMs === null)
         return null;
     const snoozed = isSnoozed(alarm);
     const target = new Date(nextRingMs);
     const timeStr = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
-    const relativeLabel = formatRelativeDuration(nextRingMs - nowMs);
+    const relativeLabel = formatRelativeDuration(nextRingMs - nowMs, tr);
     const dayDiff = localDayNumber(target) - localDayNumber(new Date(nowMs));
     const prefix = dayDiff === 0 ? "Today" : dayDiff === 1 ? "Tomorrow" : (SHORT_WEEKDAYS[target.getDay()] || "");
-    const scheduleLabel = `${prefix} ${timeStr}`;
-    const summary = snoozed ? `Snoozed · ${relativeLabel} (${timeStr})` : `${relativeLabel} · ${scheduleLabel}`;
+    const scheduleLabel = `${tr(prefix)} ${timeStr}`;
+    const summary = snoozed ? `${tr("Snoozed")} · ${relativeLabel} (${timeStr})` : `${relativeLabel} · ${scheduleLabel}`;
     return { nextRingMs, relativeLabel, scheduleLabel, summary, isSnoozed: snoozed };
 }
 export function getNextUpcomingAlarm(alarms, nowMs) {

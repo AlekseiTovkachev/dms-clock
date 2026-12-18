@@ -27,6 +27,15 @@ Item {
         _displayNowMs = Date.now();
     }
 
+    Timer { id: undoReset; interval: 8000 }
+    onHasElapsedChanged: if (hasElapsed) undoReset.stop()
+
+    function resetWithUndo() {
+        const hadLaps = lapCount > 0;
+        daemon.dispatch({ type: "stopwatchReset" });
+        if (hadLaps) undoReset.restart();
+    }
+
     function handleKeyEvent(event) {
         if (!daemon || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
             return false;
@@ -44,7 +53,7 @@ Item {
             return false;
         case Qt.Key_R:
             if (root.hasElapsed) {
-                daemon.dispatch({ type: "stopwatchReset" });
+                root.resetWithUndo();
                 _refreshDisplayClock();
                 return true;
             }
@@ -138,7 +147,21 @@ Item {
                         tooltipText: I18n.trFor("dmsClock", "Reset stopwatch")
                         iconName: "restart_alt"
                         buttonSize: primary.height
-                        onClicked: root.daemon?.dispatch({ type: "stopwatchReset" })
+                        onClicked: root.resetWithUndo()
+                    }
+
+                    DButton {
+                        visible: undoReset.running && !root.hasElapsed
+                        anchors.left: primary.right
+                        anchors.leftMargin: Theme.spacingS
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.trFor("dmsClock", "Undo")
+                        iconName: "undo"
+                        variant: "text"
+                        onClicked: {
+                            root.daemon.dispatch({ type: "undoStopwatchReset" });
+                            undoReset.stop();
+                        }
                     }
 
                     StyledText {

@@ -98,7 +98,9 @@ test("projection owns ringing rows, overtime toggle, timer tie-breaks, snoozed a
   const at1115 = new Date(2025, 11, 18, 11, 15, 0).getTime();
   engine.tick(at1115);
   engine.dispatch({ type: "snoozeAlarm", id: "early", durationMinutes: 10 }, at1115);
+  engine.dispatch({ type: "addAlarm", id: "sooner", hour: 11, minute: 18, enabled: true }, at1115);
   const snoozed = engine.getSurfaceProjection(at1115 + 60_000, true);
+  engine.dispatch({ type: "deleteAlarm", id: "sooner" }, at1115 + 60_000);
   assert.equal(snoozed.kind, "alarm");
   assert.equal(snoozed.alarmIsSnoozed, true);
   assert.equal(snoozed.icon, "snooze");

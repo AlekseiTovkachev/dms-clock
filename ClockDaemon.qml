@@ -22,6 +22,7 @@ QtObject {
     property int stateRevision: 0
 
     readonly property AudioPlayer _alertAudio: AudioPlayer {
+        showToasts: true
         onChimeFinished: alertId => root.dispatch({ type: "alertChimeFinished", alertId: alertId })
     }
     readonly property AudioPlayer preview: AudioPlayer { showToasts: true }
@@ -45,7 +46,7 @@ QtObject {
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot?.hasActiveWork === true
     readonly property bool barVisible: snapshot?.barVisible === true
-    readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
+    property real nowMs: Date.now()
 
     property string localTimezoneAbbr: ""
     property string localTimezoneIana: ""
@@ -119,6 +120,7 @@ QtObject {
     function _commitResult(result) {
         if (!result)
             return;
+        nowMs = result.snapshot.nowMs;
         snapshot = result.snapshot;
         stateRevision += 1;
         _applyEffects(result.effects);
@@ -179,7 +181,12 @@ QtObject {
                 _alertAudio.sync(effect);
                 break;
             case "showNotification":
-                _ensureNotifications().show(effect);
+                _ensureNotifications().show(Object.assign({}, effect, {
+                    title: I18n.trFor("dmsClock", effect.title),
+                    // Alarm and timer bodies may be user-provided labels.
+                    body: effect.title === "Pomodoro complete" ? I18n.trFor("dmsClock", effect.body) : effect.body,
+                    actions: effect.actions.map(action => ({ id: action.id, label: I18n.trFor("dmsClock", action.label) }))
+                }));
                 break;
             case "dismissNotification":
                 if (_notifications)
@@ -332,7 +339,8 @@ QtObject {
     function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, {
-            localTimezoneAbbr: root.localTimezoneAbbr
+            localTimezoneAbbr: root.localTimezoneAbbr,
+            translate: text => I18n.trFor("dmsClock", text)
         });
     }
 
@@ -361,6 +369,17 @@ QtObject {
     }
 
     Component.onDestruction: {
+        if (pomodoro?.priorDndState === false && typeof SessionData.setDoNotDisturb === "function") {
+            // Release ownership without pausing the saved work session.
+            _applyingDndEffect = true;
+            if (SessionData.doNotDisturb)
+                SessionData.setDoNotDisturb(false, 0, "dmsClock");
+            if (pluginService && pluginId) {
+                const saved = _engine.serializeState();
+                saved.pomodoro.priorDndState = null;
+                pluginService.savePluginState(pluginId, "clockState", saved);
+            }
+        }
         _alertAudio.stop();
         stopTestSound();
         if (_notifications)
@@ -435,9 +454,12 @@ QtObject {
         repeat: true
         running: true
         onTriggered: {
-            const result = root._ensureEngine().tick(Date.now());
-            if (result.effects.length > 0 || result.snapshot.hasActiveWork)
+            const now = Date.now();
+            const result = root._ensureEngine().tickIfChanged(now);
+            if (result)
                 root._commitResult(result);
+            else if (root.hasActiveWork)
+                root.nowMs = now;
         }
     }
 

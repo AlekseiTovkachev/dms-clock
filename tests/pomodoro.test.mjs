@@ -192,3 +192,14 @@ test("pomodoro restart hydration preserves mid-work DND, rings on recent expiry,
   assert.deepEqual(brkHyd.effects.filter((e) => e.type === "setDnd"), [{ type: "setDnd", enabled: true }]);
   assert.equal(brkHyd.effects.some((e) => e.type === "syncAudio" && e.playing && e.mode === "chime"), true);
 });
+
+test("manual DND changes take precedence for the current work session", () => {
+  const rawSettings = { pomodoroAutoDnd: true };
+  const engine = createClockEngine({ nowMs: BASE_NOW, rawSettings });
+  engine.dispatch({ type: "pomodoroStart" });
+  engine.dispatch({ type: "setDndState", enabled: false });
+  assert.equal(engine.updateSettings(rawSettings).effects.some(e => e.type === "setDnd"), false);
+  engine.dispatch({ type: "setDndState", enabled: true });
+  assert.equal(engine.serializeState().pomodoro.priorDndState, null);
+  assert.equal(engine.dispatch({ type: "pomodoroPause" }).effects.some(e => e.type === "setDnd"), false);
+});

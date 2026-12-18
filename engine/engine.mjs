@@ -169,11 +169,13 @@ export class ClockEngine {
             }
         }
         // 3. Reconcile Pomodoro expiry & auto-DND ordering (Work restores DND before alert; Break enqueues alert before enabling DND).
-        const pomo = completePomodoroIfExpired(this._state.pomodoro, this._settings, now);
+        const originalDeadline = this._state.pomodoro.endAtMs;
+        const staleRestart = isHydration && originalDeadline !== null &&
+            now >= originalDeadline + resolveAlertPolicy("pomodoro", this._settings, this._dndActive).autoStopMs;
+        const pomo = completePomodoroIfExpired(this._state.pomodoro, this._settings, staleRestart ? originalDeadline : now);
         if (pomo.completed) {
             mutated = true;
-            const pomoAutoStopMs = resolveAlertPolicy("pomodoro", this._settings, this._dndActive).autoStopMs;
-            if (isHydration && now >= pomo.completedAtMs + pomoAutoStopMs) {
+            if (staleRestart) {
                 this._state.pomodoro = Object.assign(Object.assign({}, pomo.state), { status: "idle", remainingMs: pomo.state.durationMs, endAtMs: null });
                 this._reconcilePomodoroDnd(effects);
             }
@@ -220,6 +222,7 @@ export class ClockEngine {
     _applyStopwatch(res) {
         if (!res.changed)
             return false;
+        this._resetStopwatch = undefined;
         this._state.stopwatch = res.state;
         return true;
     }
@@ -268,6 +271,8 @@ export class ClockEngine {
         this._nowMs = now;
         this._lastTimezoneBucket = getTimezoneRefreshBucket(now);
         this._lastAudioStream = Object.assign({}, SILENT_AUDIO_STREAM);
+        this._deletedAlarm = undefined;
+        this._resetStopwatch = undefined;
         this._state = hydratePersistedState(rawState, this._settings);
         const effects = [];
         const ianas = collectUniqueIanas(this._state.worldClocks);
@@ -300,15 +305,27 @@ export class ClockEngine {
         return this._commit(now, effects, mutated);
     }
     tick(nowMs) {
+        var _a;
+        return (_a = this.tickIfChanged(nowMs)) !== null && _a !== void 0 ? _a : this._commit(this._nowMs, [], false);
+    }
+    // The daemon advances its display clock independently. Only publish a new
+    // snapshot when deadlines or a timezone refresh need host-side work.
+    tickIfChanged(nowMs) {
         this._nowMs = finiteNow(nowMs, this._nowMs);
         const now = this._nowMs;
         const effects = [];
+        if (this._resetStopwatch && now >= this._resetStopwatch.until)
+            this._resetStopwatch = undefined;
+        if (this._deletedAlarm && now >= this._deletedAlarm.until)
+            this._deletedAlarm = undefined;
         const bucket = getTimezoneRefreshBucket(now);
         if (bucket !== this._lastTimezoneBucket) {
             this._lastTimezoneBucket = bucket;
             effects.push({ type: "refreshTimezones", ianas: collectUniqueIanas(this._state.worldClocks) });
         }
         const mutated = this._reconcileTime(now, effects, false);
+        if (!mutated && !effects.length)
+            return null;
         return this._commit(now, effects, mutated);
     }
     dispatch(command, nowMs) {
@@ -318,6 +335,12 @@ export class ClockEngine {
         const effects = [];
         const trailingEffects = [];
         let mutated = false;
+        // The command targeted the old phase. Do not pause or skip its successor.
+        const phase = this._state.pomodoro;
+        if ((command.type === "pomodoroPause" || command.type === "pomodoroToggle") &&
+            phase.status === "running" && phase.endAtMs !== null && now >= phase.endAtMs) {
+            return this.tick(now);
+        }
         switch (command.type) {
             case "setActiveSubTab": {
                 const nextTab = resolveVisibleSubTab(command.subTab, this._settings);
@@ -350,8 +373,15 @@ export class ClockEngine {
                 break;
             }
             case "pauseTimer":
-                mutated = pauseTimerItem(this._state.timers, command.id, now);
+            case "pauseAllTimers": {
+                // A deadline can pass between the last daemon tick and a user action.
+                const expired = this._reconcileTime(now, effects, false);
+                const paused = command.type === "pauseTimer"
+                    ? pauseTimerItem(this._state.timers, command.id, now)
+                    : pauseAllTimerItems(this._state.timers, now);
+                mutated = expired || paused;
                 break;
+            }
             case "resumeTimer":
                 mutated = resumeTimerItem(this._state.timers, command.id, now);
                 break;
@@ -363,9 +393,6 @@ export class ClockEngine {
                 break;
             case "deleteTimer":
                 mutated = this._afterTimerChange(deleteTimerItem(this._state.timers, command.id), command.id, effects);
-                break;
-            case "pauseAllTimers":
-                mutated = pauseAllTimerItems(this._state.timers, now);
                 break;
             case "addTimerPreset": {
                 const id = typeof command.id === "string" && command.id.trim() ? command.id.trim() : this._generateId("preset");
@@ -419,8 +446,13 @@ export class ClockEngine {
             }
             case "setDndState": {
                 const nextDnd = command.enabled === true;
-                if (nextDnd !== this._dndActive)
-                    this._dndActive = nextDnd;
+                // The adapter suppresses our own writes. External changes take precedence.
+                if (nextDnd !== this._dndActive && this._state.pomodoro.priorDndState !== null) {
+                    this._state.pomodoro.priorDndState = null;
+                    this._state.pomodoro.dndOverridden = true;
+                    mutated = true;
+                }
+                this._dndActive = nextDnd;
                 break;
             }
             case "addWorldClock":
@@ -463,12 +495,26 @@ export class ClockEngine {
                 }
                 break;
             }
-            case "deleteAlarm":
-                if (deleteAlarmItem(this._state.alarms, command.id)) {
+            case "undoAlarmDelete": {
+                const saved = this._deletedAlarm;
+                if (saved && saved.alarm.id === command.id && now < saved.until &&
+                    !this._state.alarms.some(a => a.id === command.id)) {
+                    this._state.alarms.splice(saved.index, 0, saved.alarm);
+                    this._deletedAlarm = undefined;
+                    mutated = true;
+                }
+                break;
+            }
+            case "deleteAlarm": {
+                const index = this._state.alarms.findIndex(a => a.id === command.id);
+                const alarm = this._state.alarms[index];
+                if (alarm && deleteAlarmItem(this._state.alarms, command.id)) {
+                    this._deletedAlarm = { alarm, index, until: now + 8000 };
                     this._dismissAlertBySource("alarm", command.id, effects);
                     mutated = true;
                 }
                 break;
+            }
             case "snoozeAlarm":
                 mutated = this._snoozeAlarmById(command.id, command.durationMinutes, now, effects);
                 break;
@@ -487,8 +533,17 @@ export class ClockEngine {
             case "stopwatchLap":
                 mutated = this._applyStopwatch(recordStopwatchLap(this._state.stopwatch, now));
                 break;
-            case "stopwatchReset":
+            case "stopwatchReset": {
+                const state = pauseStopwatch(this._state.stopwatch, now).state;
                 mutated = this._applyStopwatch(resetStopwatch(this._state.stopwatch));
+                if (mutated && state.laps.length)
+                    this._resetStopwatch = { state, until: now + 8000 };
+                break;
+            }
+            case "undoStopwatchReset":
+                if (this._resetStopwatch && now < this._resetStopwatch.until) {
+                    mutated = this._applyStopwatch({ state: this._resetStopwatch.state, changed: true });
+                }
                 break;
             case "stopwatchCopyLaps": {
                 const laps = this._state.stopwatch.laps;

@@ -1,6 +1,6 @@
 # DMS Clock
 
-Android Clock–style time suite for **Dux Modular Shell (DMS >= 2.0.0)**: Alarms, World Clock, Timers, Stopwatch, and optional Pomodoro, built as a single composite DMS plugin and intended for publication to `duxlabs-dev/dux-plugin-registry`.
+Android Clock–style time suite for **Dux Modular Shell (DMS >= 2.1.1)**: Alarms, World Clock, Timers, Stopwatch, and optional Pomodoro, built as a single composite DMS plugin and intended for publication to `duxlabs-dev/dux-plugin-registry`.
 
 ## Agreed Scope
 
@@ -69,7 +69,7 @@ Configurable in plugin settings (globally and/or per mode: Alarms, Timers, Pomod
         "maxH": 6
       }
     },
-    "requires_dms": ">=2.0.0",
+    "requires_dms": ">=2.1.1",
     "license": "MIT",
     "permissions": ["settings_read", "settings_write", "process"]
   }

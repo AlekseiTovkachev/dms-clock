@@ -29,15 +29,18 @@ Item {
         return daemon?.ringingAlerts ?? [];
     }
 
-    readonly property var weekdayPillsModel: [
-        { value: 1, shortLabel: I18n.trFor("dmsClock", "M"), fullLabel: I18n.trFor("dmsClock", "Monday") },
-        { value: 2, shortLabel: I18n.trFor("dmsClock", "T"), fullLabel: I18n.trFor("dmsClock", "Tuesday") },
-        { value: 3, shortLabel: I18n.trFor("dmsClock", "W"), fullLabel: I18n.trFor("dmsClock", "Wednesday") },
-        { value: 4, shortLabel: I18n.trFor("dmsClock", "T"), fullLabel: I18n.trFor("dmsClock", "Thursday") },
-        { value: 5, shortLabel: I18n.trFor("dmsClock", "F"), fullLabel: I18n.trFor("dmsClock", "Friday") },
-        { value: 6, shortLabel: I18n.trFor("dmsClock", "S"), fullLabel: I18n.trFor("dmsClock", "Saturday") },
-        { value: 0, shortLabel: I18n.trFor("dmsClock", "S"), fullLabel: I18n.trFor("dmsClock", "Sunday") }
-    ]
+    readonly property int firstDay: Qt.locale().firstDayOfWeek % 7
+    readonly property var weekdayPillsModel: Array.from({ length: 7 }, (_, i) => {
+        const value = (firstDay + i) % 7;
+        const locale = Qt.locale();
+        return { value, shortLabel: locale.dayName(value, Locale.NarrowFormat),
+            fullLabel: locale.dayName(value, Locale.LongFormat) };
+    })
+
+    function translate(term) {
+        const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(term);
+        return day < 0 ? I18n.trFor("dmsClock", term) : Qt.locale().dayName(day, Locale.ShortFormat);
+    }
 
     readonly property var nextUpcoming: {
         void revision;
@@ -45,7 +48,7 @@ Item {
     }
 
     readonly property var nextUpcomingPreview: nextUpcoming?.alarm
-        ? ClockEngineMod.formatNextRingPreview(nextUpcoming.alarm, root.nowMs, root.use24Hour)
+        ? ClockEngineMod.formatNextRingPreview(nextUpcoming.alarm, root.nowMs, root.use24Hour, root.translate)
         : null
 
     readonly property bool editorIsPm: root.editorHour >= 12
@@ -96,7 +99,7 @@ Item {
             minute: editorMinute,
             label: editorLabelField.text,
             weekdays: editorWeekdays,
-            enabled: true
+            enabled: editingAlarmId ? undefined : true
         });
         closeEditor();
     }
@@ -107,6 +110,8 @@ Item {
         const targetId = editingAlarmId;
         closeEditor();
         daemon.deleteAlarm(targetId);
+        undoDelete.alarmId = targetId;
+        undoDelete.restart();
     }
 
     function setEditorHourFromDisplay(displayVal) {
@@ -152,10 +157,24 @@ Item {
         onTriggered: root.nowMs = Date.now()
     }
 
+    Timer { id: undoDelete; interval: 8000; property string alarmId }
+
     ColumnLayout {
         id: mainColumn
         anchors.fill: parent
         spacing: Theme.spacingM
+
+        DButton {
+            visible: undoDelete.running && !root.editorOpen
+            Layout.alignment: Qt.AlignHCenter
+            text: I18n.trFor("dmsClock", "Undo alarm deletion")
+            iconName: "undo"
+            variant: "text"
+            onClicked: {
+                root.daemon.dispatch({ type: "undoAlarmDelete", id: undoDelete.alarmId });
+                undoDelete.stop();
+            }
+        }
 
         // Inline Alarm Creator / Editor Card
         DCard {
@@ -426,7 +445,7 @@ Item {
                             : ({ timeDigits: "00:00", period: "", displayTime: "00:00" })
                         readonly property var preview: {
                             void root.revision;
-                            return alarm ? ClockEngineMod.formatNextRingPreview(alarm, root.nowMs, root.use24Hour) : null;
+                            return alarm ? ClockEngineMod.formatNextRingPreview(alarm, root.nowMs, root.use24Hour, root.translate) : null;
                         }
                         readonly property bool isRinging: alarm ? root.isAlarmRinging(alarm.id, root.revision) : false
                         readonly property bool isSnoozed: alarm !== null && alarm.snoozeUntilMs != null
@@ -440,7 +459,9 @@ Item {
                             anchors.topMargin: 2
                             anchors.bottomMargin: 2
                             radius: Theme.cornerRadiusS
-                            color: rowClickArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
+                            border.width: rowClickArea.activeFocus ? 2 : 0
+                            border.color: Theme.primary
+                            color: rowClickArea.containsMouse || rowClickArea.activeFocus ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
                         }
 
                         MouseArea {
@@ -451,14 +472,30 @@ Item {
                             anchors.right: rowControls.left
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: if (alarmRow.alarm) root.openEditAlarmEditor(alarmRow.alarm)
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: I18n.trFor("dmsClock", "Edit alarm %1").arg(alarmRow.formattedTime.displayTime + " " + (alarmRow.alarm?.label ?? ""))
+                            function editAlarm() { if (alarmRow.alarm) root.openEditAlarmEditor(alarmRow.alarm); }
+                            Accessible.onPressAction: editAlarm()
+                            Keys.onReturnPressed: editAlarm()
+                            Keys.onEnterPressed: editAlarm()
+                            Keys.onSpacePressed: editAlarm()
+                            onClicked: editAlarm()
+                            DIcon {
+                                visible: rowClickArea.containsMouse || rowClickArea.activeFocus
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "edit"
+                                color: Theme.primary
+                                size: 16
+                            }
                         }
 
                         Column {
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingS
                             anchors.right: rowControls.left
-                            anchors.rightMargin: Theme.spacingM
+                            anchors.rightMargin: Theme.spacingM + 16
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
@@ -505,7 +542,7 @@ Item {
                                 spacing: Theme.spacingXS
 
                                 StyledText {
-                                    text: alarmRow.alarm ? ClockEngineMod.formatWeekdaySummary(alarmRow.alarm.weekdays || []) : ""
+                                    text: alarmRow.alarm ? ClockEngineMod.formatWeekdaySummary(alarmRow.alarm.weekdays || [], root.translate, root.firstDay) : ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: alarmsCard.mutedColor
                                 }
@@ -547,6 +584,7 @@ Item {
                             }
 
                             DToggle {
+                                Accessible.name: I18n.trFor("dmsClock", "Enable alarm %1").arg(alarmRow.formattedTime.displayTime)
                                 anchors.verticalCenter: parent.verticalCenter
                                 hideText: true
                                 checked: alarmRow.alarm?.enabled === true

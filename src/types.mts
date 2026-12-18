@@ -174,6 +174,7 @@ export interface PomodoroState {
   remainingMs: number;
   endAtMs: number | null;
   priorDndState: boolean | null;
+  dndOverridden?: boolean;
 }
 
 export interface RingingAlert {
@@ -325,6 +326,8 @@ export type EngineCommand =
     }
   | { type: "toggleAlarm"; id: string; enabled?: boolean }
   | { type: "deleteAlarm"; id: string }
+  | { type: "undoAlarmDelete"; id: string }
+  | { type: "undoStopwatchReset" }
   | { type: "snoozeAlarm"; id: string; durationMinutes?: number }
   | { type: "cancelAlarmSnooze"; id: string }
   // Stopwatch (#4)
@@ -477,6 +480,7 @@ export type SurfaceProjectionKind =
   | "worldClock";
 
 export interface SurfaceProjectionOptions {
+  translate?: (text: string) => string;
   localOffsetMinutes?: number;
   localTimezoneAbbr?: string;
 }

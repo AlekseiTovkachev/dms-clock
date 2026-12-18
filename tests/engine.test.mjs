@@ -84,3 +84,30 @@ test("dispatch handles sub-tab switching, hidden tab fallback, openTab intent, a
   assert.equal(tickRes.snapshot.nowMs, FIXED_NOW + 5000);
   assert.deepEqual(tickRes.effects, []);
 });
+
+test("undo expires and never replaces newer alarms or stopwatch work", () => {
+  const engine = createClockEngine({ nowMs: FIXED_NOW });
+  const act = (type, delta, extra = {}) => engine.dispatch({ type, ...extra }, FIXED_NOW + delta).snapshot.state;
+  const alarm = { id: "abc", hour: 9, minute: 10 };
+  act("addAlarm", 0, alarm);
+  act("deleteAlarm", 1, alarm);
+  act("addAlarm", 2, { ...alarm, label: "New" });
+  assert.deepEqual(act("undoAlarmDelete", 3, alarm).alarms.map(a => a.label), ["New"]);
+  act("deleteAlarm", 4, alarm);
+  assert.equal(act("undoAlarmDelete", 8004, alarm).alarms.length, 0);
+  act("stopwatchStart", 9000);
+  act("stopwatchLap", 9200);
+  act("stopwatchReset", 9300);
+  act("stopwatchStart", 9400);
+  assert.equal(act("undoStopwatchReset", 9500).stopwatch.startedAtMs, FIXED_NOW + 9400);
+});
+
+test("daemon ticks only publish changes, including deadlines and timezone refreshes", () => {
+  const engine = createClockEngine({ nowMs: 0 });
+  assert.equal(engine.tickIfChanged(100), null);
+  engine.dispatch({ type: "startTimer", durationMs: 1000 }, 100);
+  assert.equal(engine.tickIfChanged(1099), null);
+  assert.equal(engine.tickIfChanged(1100).snapshot.ringingAlerts.length, 1);
+  assert.equal(engine.tickIfChanged(1101), null);
+  assert.ok(engine.tickIfChanged(30 * 60000).effects.some(e => e.type === "refreshTimezones"));
+});

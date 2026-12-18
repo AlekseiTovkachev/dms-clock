@@ -107,13 +107,15 @@ function sanitizeTimers(raw) {
         const durationMs = Math.round(posNum(item["durationMs"], 0));
         if (durationMs <= 0)
             continue;
+        const status = enumOr(item["status"], ["idle", "running", "paused", "ringing"], "idle");
+        const endAtMs = nullableNum(item["endAtMs"]);
         out.push({
             id: item["id"],
             label: strOr(item["label"]),
             durationMs,
             remainingMs: nonNegNum(item["remainingMs"], durationMs),
-            status: enumOr(item["status"], ["idle", "running", "paused", "ringing"], "idle"),
-            endAtMs: nullableNum(item["endAtMs"]),
+            status: status === "running" && endAtMs === null ? "paused" : status,
+            endAtMs: status === "running" ? endAtMs : null,
             expiredAtMs: nullableNum(item["expiredAtMs"]),
         });
     }
@@ -149,15 +151,7 @@ function sanitizePomodoro(raw, settings) {
     const durationMs = Math.round(posNum(raw["durationMs"], defaultMs));
     const status = enumOr(raw["status"], ["idle", "running", "paused", "ringing"], "idle");
     const endAtMs = nullableNum(raw["endAtMs"]);
-    return {
-        phase,
-        status: status === "running" && endAtMs === null ? "paused" : status,
-        completedWorkSessions: Math.floor(nonNegNum(raw["completedWorkSessions"], 0)),
-        durationMs,
-        remainingMs: nonNegNum(raw["remainingMs"], durationMs),
-        endAtMs: status === "running" ? endAtMs : null,
-        priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null,
-    };
+    return Object.assign(Object.assign({ phase, status: status === "running" && endAtMs === null ? "paused" : status, completedWorkSessions: Math.floor(nonNegNum(raw["completedWorkSessions"], 0)), durationMs, remainingMs: nonNegNum(raw["remainingMs"], durationMs), endAtMs: status === "running" ? endAtMs : null }, (raw["dndOverridden"] === true ? { dndOverridden: true } : {})), { priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null });
 }
 function sanitizeActiveAlerts(raw) {
     if (!Array.isArray(raw))
