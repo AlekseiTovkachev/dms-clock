@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  computeNextAlarmRingMs,
   createClockEngine,
   formatAlarmTime,
   formatNextRingPreview,
   formatWeekdaySummary,
   getNextUpcomingAlarm,
 } from "../engine/engine.mjs";
+import { computeNextAlarmRingMs } from "../engine/alarms.mjs";
 
 const localMs = (y, m, d, h, min = 0, s = 0) => new Date(y, m - 1, d, h, min, s, 0).getTime();
 

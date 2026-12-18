@@ -2,18 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createClockEngine,
-  WORLD_CLOCK_CATALOG,
   searchWorldClockCatalog,
-  parseUtcOffsetString,
   parseBatchedTimezoneOutput,
   buildBatchedTimezoneCommand,
-  formatRelativeOffset,
   formatUtcOffset,
   resolveUse24HourClock,
   computeWorldClockDisplay,
   computeLocalClockDisplay,
   findCityCoordinates,
 } from "../engine/engine.mjs";
+import { WORLD_CLOCK_CATALOG, formatRelativeOffset, parseUtcOffsetString } from "../engine/worldClock.mjs";
 
 test("curated catalog has valid unique cities, offline coordinates, and rich search", () => {
   assert.ok(WORLD_CLOCK_CATALOG.length >= 240 && WORLD_CLOCK_CATALOG.length <= 320);

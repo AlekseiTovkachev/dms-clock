@@ -5,8 +5,8 @@ import {
   getPomodoroCompletedInCycle,
   getPomodoroProgress,
   getPomodoroRemainingMs,
-  getPomodoroSessionNumber,
 } from "../engine/engine.mjs";
+import { getPomodoroSessionNumber } from "../engine/pomodoro.mjs";
 
 const BASE_NOW = 1766077200000;
 const MIN = 60_000;
@@ -180,4 +180,15 @@ test("pomodoro restart hydration preserves mid-work DND, rings on recent expiry,
   const rec = createClockEngine({ nowMs: BASE_NOW + 6 * MIN, rawSettings: settings });
   rec.dispatch({ type: "setDndState", enabled: true }, BASE_NOW + 6 * MIN);
   assert.deepEqual(rec.hydrateState(stuck, BASE_NOW + 6 * MIN).effects.filter((e) => e.type === "setDnd"), [{ type: "setDnd", enabled: false }]);
+
+  // Recent offline Break completion with autoAdvance + autoDnd enables DND for Work AND still plays break-complete chime
+  const autoSettings = { ...settings, pomodoroAutoAdvance: true };
+  const brkEng = createClockEngine({ nowMs: BASE_NOW, rawSettings: autoSettings });
+  brkEng.dispatch({ type: "pomodoroSkip" }, BASE_NOW); // into shortBreak
+  brkEng.dispatch({ type: "pomodoroStart" }, BASE_NOW);
+  const brkHyd = createClockEngine({ nowMs: BASE_NOW + 6 * MIN, rawSettings: autoSettings }).hydrateState(brkEng.serializeState(), BASE_NOW + 6 * MIN);
+  assert.equal(brkHyd.snapshot.state.pomodoro.phase, "work");
+  assert.equal(brkHyd.snapshot.state.pomodoro.status, "running");
+  assert.deepEqual(brkHyd.effects.filter((e) => e.type === "setDnd"), [{ type: "setDnd", enabled: true }]);
+  assert.equal(brkHyd.effects.some((e) => e.type === "syncAudio" && e.playing && e.mode === "chime"), true);
 });

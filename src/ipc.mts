@@ -1,8 +1,8 @@
 import { selectPrimaryAlert } from "./alerts.mjs";
+import type { ClockEngine } from "./engine.mjs";
 import type {
   ClockSnapshot,
   EngineActionResult,
-  EngineCommand,
   IpcActionResult,
   IpcCommandName,
   IpcStatusNextAlarm,
@@ -33,11 +33,6 @@ export const IPC_COMMANDS: readonly IpcCommandName[] = [
   "openTab", "timerStart", "timerPauseAll", "stopwatchToggle", "stopwatchLap",
   "stopwatchReset", "pomodoroToggle", "pomodoroSkip", "snooze", "dismiss", "dismissAll", "status",
 ];
-
-export interface IpcEngineAdapter {
-  getSnapshot(nowMs: number): ClockSnapshot;
-  dispatch(command: EngineCommand, nowMs: number): EngineActionResult;
-}
 
 const SUB_TAB_ALIASES: Record<string, SubTabId> = {
   alarm: "alarm",
@@ -72,7 +67,7 @@ function parseIpcTimerDurationMs(raw: unknown): { durationMs: number | null; err
   return { durationMs, error: null };
 }
 
-const err = (engine: IpcEngineAdapter, nowMs: number, message: string): IpcActionResult => ({
+const err = (engine: ClockEngine, nowMs: number, message: string): IpcActionResult => ({
   ok: false, response: "ERROR: " + message, snapshot: engine.getSnapshot(nowMs), effects: [],
 });
 const ok = (action: EngineActionResult, response: string): IpcActionResult => ({
@@ -181,7 +176,7 @@ export function buildIpcStatusPayload(
 }
 
 export function executeIpcCommand(
-  engine: IpcEngineAdapter,
+  engine: ClockEngine,
   command: string,
   args: readonly unknown[],
   nowMs: number,

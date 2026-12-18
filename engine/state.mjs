@@ -1,4 +1,6 @@
 import { ALL_SUB_TABS, createDefaultSettings, resolveVisibleSubTab } from "./settings.mjs";
+import { isValidAlarmTime, normalizeWeekdays } from "./alarms.mjs";
+import { getPomodoroPhaseDurationMs } from "./pomodoro.mjs";
 import { isValidIanaTimezone } from "./worldClock.mjs";
 export const STATE_SCHEMA_VERSION = 1;
 export const createDefaultTimerPresets = () => [
@@ -9,7 +11,7 @@ export const createDefaultTimerPresets = () => [
     { id: "preset-30m", label: "30 min", durationMs: 1800000 },
 ];
 export function createDefaultState(settings) {
-    const workMs = (settings || createDefaultSettings()).pomodoroWorkMinutes * 60000;
+    const workMs = getPomodoroPhaseDurationMs("work", settings || createDefaultSettings());
     return {
         schemaVersion: STATE_SCHEMA_VERSION,
         activeSubTab: "alarm",
@@ -45,24 +47,14 @@ function sanitizeAlarms(raw) {
             continue;
         const hour = typeof item["hour"] === "number" && isFinite(item["hour"]) ? Math.floor(item["hour"]) : 0;
         const minute = typeof item["minute"] === "number" && isFinite(item["minute"]) ? Math.floor(item["minute"]) : 0;
-        if (hour < 0 || hour > 23 || minute < 0 || minute > 59)
+        if (!isValidAlarmTime(hour, minute))
             continue;
-        const days = new Set();
-        if (Array.isArray(item["weekdays"])) {
-            for (const d of item["weekdays"]) {
-                if (typeof d === "number" && isFinite(d)) {
-                    const n = Math.floor(d);
-                    if (n >= 0 && n <= 6)
-                        days.add(n);
-                }
-            }
-        }
         out.push({
             id: item["id"],
             label: strOr(item["label"]),
             hour,
             minute,
-            weekdays: Array.from(days).sort((a, b) => a - b),
+            weekdays: normalizeWeekdays(item["weekdays"]),
             enabled: item["enabled"] === true,
             snoozeUntilMs: nullableNum(item["snoozeUntilMs"]),
             lastTriggeredDateKey: typeof item["lastTriggeredDateKey"] === "string" ? item["lastTriggeredDateKey"] : null,
@@ -148,14 +140,12 @@ function sanitizeStopwatch(raw) {
     return { running, startedAtMs: running ? startedAtMs : null, accumulatedMs: nonNegNum(raw["accumulatedMs"], 0), laps };
 }
 function sanitizePomodoro(raw, settings) {
-    const workMs = settings.pomodoroWorkMinutes * 60000;
+    const workMs = getPomodoroPhaseDurationMs("work", settings);
     if (!isRecord(raw)) {
         return { phase: "work", status: "idle", completedWorkSessions: 0, durationMs: workMs, remainingMs: workMs, endAtMs: null, priorDndState: null };
     }
     const phase = enumOr(raw["phase"], ["work", "shortBreak", "longBreak"], "work");
-    const defaultMs = phase === "shortBreak" ? settings.pomodoroShortBreakMinutes * 60000
-        : phase === "longBreak" ? settings.pomodoroLongBreakMinutes * 60000
-            : workMs;
+    const defaultMs = getPomodoroPhaseDurationMs(phase, settings);
     const durationMs = Math.round(posNum(raw["durationMs"], defaultMs));
     const status = enumOr(raw["status"], ["idle", "running", "paused", "ringing"], "idle");
     const endAtMs = nullableNum(raw["endAtMs"]);
@@ -172,6 +162,7 @@ function sanitizePomodoro(raw, settings) {
 function sanitizeActiveAlerts(raw) {
     if (!Array.isArray(raw))
         return [];
+    const defaultAlerts = createDefaultSettings().alerts;
     const out = [];
     for (const item of raw) {
         if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"] || typeof item["sourceId"] !== "string" || !item["sourceId"])
@@ -188,7 +179,7 @@ function sanitizeActiveAlerts(raw) {
             startedAtMs: nonNegNum(item["startedAtMs"], 0),
             autoStopAtMs: nullableNum(item["autoStopAtMs"]),
             ringMode,
-            sound: strOr(item["sound"], "alarm-clock-elapsed"),
+            sound: strOr(item["sound"], defaultAlerts[sourceType].sound),
             urgency: enumOr(item["urgency"], ["low", "normal", "critical"], "normal"),
             bypassDnd: item["bypassDnd"] === true,
             interactiveActions: item["interactiveActions"] !== false,
