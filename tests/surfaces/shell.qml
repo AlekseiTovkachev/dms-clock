@@ -111,7 +111,8 @@ ShellRoot {
                     check(firstRing, "Timer ring missing")
                     progressChanges = 0
                     check(findItem(alarms, item => item.text === "Mon, Wed"), "Repeat schedule missing")
-                    click(findItem(alarms, item => item.iconName === "edit"))
+                    check(!findItem(alarms, item => item.iconName === "edit") && !findItem(alarms, item => item.iconName === "delete"), "Row edit/delete icons should be hidden")
+                    click(findItem(alarms, item => item.text === "Mon, Wed"))
                     check(alarms.editorWeekdays.join(",") === "1,3", "Editor lost repeat schedule")
                     alarms.editorMinute = 26
                     alarms.saveEditor()
@@ -353,6 +354,40 @@ ShellRoot {
                     break
                 case 45:
                     check(daemon.worldClocks.length === 0, "Cities did not clear")
+                    checkBottomGap()
+                    daemon.setActiveSubTab("alarm")
+                    break
+                case 46:
+                    check(findButton(tab, "Add alarm"), "Empty alarm CTA missing")
+                    checkBottomGap()
+                    click(findButton(tab, "Add alarm"))
+                    break
+                case 47:
+                    check(findButton(tab, "Save") && !findButton(tab, "Delete"), "New alarm editor controls wrong")
+                    click(findItem(tab, item => item.Accessible && item.Accessible.name === "Monday"))
+                    click(findItem(tab, item => item.Accessible && item.Accessible.name === "Wednesday"))
+                    click(findButton(tab, "Save"))
+                    break
+                case 48:
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
+                    check(!findItem(tab, item => item.iconName === "edit") && !findItem(tab, item => item.iconName === "delete"), "Alarm list should hide edit/delete icons")
+                    daemon.saveAlarm({ hour: 9, minute: 30, label: "Standup", weekdays: [1, 2, 3, 4, 5], enabled: false })
+                    checkBottomGap()
+                    break
+                case 49:
+                    check(daemon.alarms.length === 2, "Second alarm missing")
+                    click(findItem(tab, item => item.text === "Mon, Wed"))
+                    break
+                case 50:
+                    check(findButton(tab, "Delete"), "Edit alarm missing Delete button")
+                    click(findButton(tab, "Delete"))
+                    break
+                case 51:
+                    check(daemon.alarms.length === 1, "Alarm delete failed")
+                    daemon.deleteAlarm(daemon.alarms[0].id)
+                    break
+                case 52:
+                    check(daemon.alarms.length === 0 && findButton(tab, "Add alarm"), "Alarm empty state did not return")
                     checkBottomGap()
                     console.log("SURFACES PASS")
                     Qt.quit()
