@@ -318,6 +318,12 @@ export class ClockEngine {
         const effects = [];
         const trailingEffects = [];
         let mutated = false;
+        // The command targeted the old phase. Do not pause or skip its successor.
+        const phase = this._state.pomodoro;
+        if ((command.type === "pomodoroPause" || command.type === "pomodoroToggle") &&
+            phase.status === "running" && phase.endAtMs !== null && now >= phase.endAtMs) {
+            return this.tick(now);
+        }
         switch (command.type) {
             case "setActiveSubTab": {
                 const nextTab = resolveVisibleSubTab(command.subTab, this._settings);
@@ -350,8 +356,15 @@ export class ClockEngine {
                 break;
             }
             case "pauseTimer":
-                mutated = pauseTimerItem(this._state.timers, command.id, now);
+            case "pauseAllTimers": {
+                // A deadline can pass between the last daemon tick and a user action.
+                const expired = this._reconcileTime(now, effects, false);
+                const paused = command.type === "pauseTimer"
+                    ? pauseTimerItem(this._state.timers, command.id, now)
+                    : pauseAllTimerItems(this._state.timers, now);
+                mutated = expired || paused;
                 break;
+            }
             case "resumeTimer":
                 mutated = resumeTimerItem(this._state.timers, command.id, now);
                 break;
@@ -363,9 +376,6 @@ export class ClockEngine {
                 break;
             case "deleteTimer":
                 mutated = this._afterTimerChange(deleteTimerItem(this._state.timers, command.id), command.id, effects);
-                break;
-            case "pauseAllTimers":
-                mutated = pauseAllTimerItems(this._state.timers, now);
                 break;
             case "addTimerPreset": {
                 const id = typeof command.id === "string" && command.id.trim() ? command.id.trim() : this._generateId("preset");
