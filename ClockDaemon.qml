@@ -37,6 +37,7 @@ QtObject {
     readonly property var clockState: snapshot ? snapshot.state : null
     readonly property var stopwatch: clockState ? clockState.stopwatch : null
     readonly property bool stopwatchRunning: stopwatch ? stopwatch.running === true : false
+    readonly property var pomodoro: clockState ? clockState.pomodoro : null
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
@@ -52,6 +53,7 @@ QtObject {
     property bool _timezoneRefreshBusy: false
     property var _pendingTimezoneIanas: null
     property bool _localTimezoneProbed: false
+    property bool _applyingDndEffect: false
     readonly property bool use24HourClock: ClockEngineMod.resolveUse24HourClock(
         settings ? settings.timeFormatOverride : "system",
         SettingsData.use24HourClock
@@ -102,7 +104,7 @@ QtObject {
     }
 
     function _syncDndState() {
-        if (!_engine)
+        if (!_engine || _applyingDndEffect)
             return;
         const result = _engine.dispatch({
             type: "setDndState",
@@ -336,7 +338,14 @@ QtObject {
                 }
                 break;
             case "setDnd":
-                // Handled by feature slice #7
+                if (typeof SessionData.setDoNotDisturb === "function") {
+                    _applyingDndEffect = true;
+                    try {
+                        SessionData.setDoNotDisturb(effect.enabled === true, 0, "dmsClock");
+                    } finally {
+                        _applyingDndEffect = false;
+                    }
+                }
                 break;
             }
         }
@@ -604,6 +613,40 @@ QtObject {
     function getStopwatchElapsedMs(nowMs) {
         const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
         return ClockEngineMod.getStopwatchElapsedMs(root.stopwatch, effectiveNow);
+    }
+
+    // Pomodoro commands (#7)
+    function pomodoroStart() {
+        return dispatch({ type: "pomodoroStart" });
+    }
+
+    function pomodoroPause() {
+        return dispatch({ type: "pomodoroPause" });
+    }
+
+    function pomodoroToggle() {
+        return dispatch({ type: "pomodoroToggle" });
+    }
+
+    function pomodoroReset(resetCycle) {
+        const cmd = { type: "pomodoroReset" };
+        if (resetCycle === true)
+            cmd.resetCycle = true;
+        return dispatch(cmd);
+    }
+
+    function pomodoroSkip() {
+        return dispatch({ type: "pomodoroSkip" });
+    }
+
+    function getPomodoroRemainingMs(now) {
+        const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        return ClockEngineMod.getPomodoroRemainingMs(root.pomodoro, effectiveNow);
+    }
+
+    function getPomodoroProgress(now) {
+        const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        return ClockEngineMod.getPomodoroProgress(root.pomodoro, effectiveNow);
     }
 
     function getStatusJson() {

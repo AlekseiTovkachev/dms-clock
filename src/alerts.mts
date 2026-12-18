@@ -185,6 +185,7 @@ export function resolveAudioStream(
   alerts: RingingAlert[],
   dndActive: boolean,
   completedChimeIds: Record<string, boolean>,
+  pomodoroAutoDndOwned?: boolean,
 ): AudioStreamState {
   let best: RingingAlert | null = null;
   for (let i = 0; i < alerts.length; i++) {
@@ -195,7 +196,11 @@ export function resolveAudioStream(
     if (alert.ringMode === "silent") {
       continue;
     }
-    if (dndActive && !alert.bypassDnd) {
+    if (
+      dndActive &&
+      !alert.bypassDnd &&
+      !(pomodoroAutoDndOwned === true && alert.sourceType === "pomodoro")
+    ) {
       continue;
     }
     if (alert.ringMode === "chime" && completedChimeIds[alert.id]) {

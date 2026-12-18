@@ -239,12 +239,18 @@ function sanitizePomodoro(raw, settings) {
             priorDndState: null,
         };
     }
-    const durationMs = readPositiveNumber(raw["durationMs"], defaultWorkMs);
+    const phase = readPomodoroPhase(raw["phase"]);
+    const defaultPhaseMs = phase === "shortBreak"
+        ? settings.pomodoroShortBreakMinutes * 60 * 1000
+        : phase === "longBreak"
+            ? settings.pomodoroLongBreakMinutes * 60 * 1000
+            : defaultWorkMs;
+    const durationMs = readPositiveNumber(raw["durationMs"], defaultPhaseMs);
     const status = readPomodoroStatus(raw["status"]);
     const endAtMs = readNullableNumber(raw["endAtMs"]);
     const priorDndState = typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null;
     return {
-        phase: readPomodoroPhase(raw["phase"]),
+        phase: phase,
         status: status === "running" && endAtMs === null ? "paused" : status,
         completedWorkSessions: Math.floor(readNonNegativeNumber(raw["completedWorkSessions"], 0)),
         durationMs: Math.round(durationMs),

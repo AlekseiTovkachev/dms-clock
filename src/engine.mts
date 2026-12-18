@@ -63,6 +63,16 @@ import {
   startStopwatch,
   toggleStopwatch,
 } from "./stopwatch.mjs";
+import {
+  POMODORO_SOURCE_ID,
+  completePomodoroIfExpired,
+  getPomodoroPhaseDurationMs,
+  pausePomodoro,
+  reconcilePomodoroAutoDnd,
+  resetPomodoro,
+  skipPomodoroPhase,
+  startPomodoro,
+} from "./pomodoro.mjs";
 
 export {
   ONE_MINUTE_MS,
@@ -121,6 +131,18 @@ export {
   getCurrentLapSplitMs,
   getStopwatchElapsedMs,
 } from "./stopwatch.mjs";
+
+export {
+  POMODORO_SOURCE_ID,
+  getNextPomodoroTransition,
+  getPomodoroCompletedInCycle,
+  getPomodoroCompletionLabel,
+  getPomodoroPhaseDurationMs,
+  getPomodoroPhaseLabel,
+  getPomodoroProgress,
+  getPomodoroRemainingMs,
+  getPomodoroSessionNumber,
+} from "./pomodoro.mjs";
 
 function computeHasActiveWork(state: ClockPersistedState): boolean {
   if (state.activeAlerts.length > 0) {
@@ -187,10 +209,12 @@ export class ClockEngine {
   }
 
   private _syncAudioEffect(effects: EngineEffect[], forceEmit: boolean): void {
+    const pomodoroAutoDndOwned = this._state.pomodoro.priorDndState === false;
     const next = resolveAudioStream(
       this._state.activeAlerts,
       this._dndActive,
       this._completedChimeIds,
+      pomodoroAutoDndOwned,
     );
     if (forceEmit || !areAudioStreamsEqual(this._lastAudioStream, next)) {
       this._lastAudioStream = next;
@@ -202,6 +226,20 @@ export class ClockEngine {
         alertId: next.alertId,
       });
     }
+  }
+
+  private _reconcilePomodoroDnd(effects: EngineEffect[]): boolean {
+    const dndRes = reconcilePomodoroAutoDnd(
+      this._state.pomodoro,
+      this._settings,
+      this._dndActive,
+    );
+    this._state.pomodoro = dndRes.state;
+    this._dndActive = dndRes.nextDndActive;
+    if (dndRes.dndEffect !== null) {
+      effects.push({ type: "setDnd", enabled: dndRes.dndEffect });
+    }
+    return dndRes.changed || dndRes.dndEffect !== null;
   }
 
   private _enqueueAlert(
@@ -331,6 +369,44 @@ export class ClockEngine {
     }
 
     // 1. Auto-stop any persisted alerts whose safety timeout already elapsed while offline
+    const pomodoroResult = completePomodoroIfExpired(
+      this._state.pomodoro,
+      this._settings,
+      effectiveNow,
+    );
+    if (pomodoroResult.completed) {
+      mutated = true;
+      this._state.pomodoro = pomodoroResult.state;
+      this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+      if (pomodoroResult.completedPhase === "work") {
+        // Restore prior DND before enqueuing Work-complete notification/chime
+        this._reconcilePomodoroDnd(effects);
+        this._enqueueAlert(
+          {
+            sourceType: "pomodoro",
+            sourceId: POMODORO_SOURCE_ID,
+            label: pomodoroResult.completionLabel,
+            startedAtMs: pomodoroResult.completedAtMs,
+          },
+          effects,
+          effectiveNow,
+        );
+      } else {
+        // Enqueue Break-complete notification under Break's DND state, then apply Work auto-DND if auto-advanced
+        this._enqueueAlert(
+          {
+            sourceType: "pomodoro",
+            sourceId: POMODORO_SOURCE_ID,
+            label: pomodoroResult.completionLabel,
+            startedAtMs: pomodoroResult.completedAtMs,
+          },
+          effects,
+          effectiveNow,
+        );
+        this._reconcilePomodoroDnd(effects);
+      }
+    }
+
     const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
     for (let i = 0; i < expiredAlerts.length; i++) {
       const alert = expiredAlerts[i];
@@ -409,6 +485,62 @@ export class ClockEngine {
       }
     }
 
+    // 3b. Reconcile persisted Pomodoro phase expiry and auto-DND state
+    const pomodoroExpired = completePomodoroIfExpired(
+      this._state.pomodoro,
+      this._settings,
+      effectiveNow,
+    );
+    if (pomodoroExpired.completed) {
+      mutated = true;
+      const isStale = effectiveNow >= pomodoroExpired.completedAtMs + timerAutoStopMs;
+      if (isStale) {
+        this._state.pomodoro = {
+          phase: pomodoroExpired.state.phase,
+          status: "idle",
+          completedWorkSessions: pomodoroExpired.state.completedWorkSessions,
+          durationMs: pomodoroExpired.state.durationMs,
+          remainingMs: pomodoroExpired.state.durationMs,
+          endAtMs: null,
+          priorDndState: pomodoroExpired.state.priorDndState,
+        };
+        this._reconcilePomodoroDnd(effects);
+      } else {
+        this._state.pomodoro = pomodoroExpired.state;
+        this._reconcilePomodoroDnd(effects);
+        if (!findAlertBySource(this._state.activeAlerts, "pomodoro", POMODORO_SOURCE_ID)) {
+          const alert = createRingingAlert(
+            {
+              id: this._generateId("alert"),
+              sourceType: "pomodoro",
+              sourceId: POMODORO_SOURCE_ID,
+              label: pomodoroExpired.completionLabel,
+              startedAtMs: pomodoroExpired.completedAtMs,
+            },
+            this._settings,
+            effectiveNow,
+          );
+          this._state.activeAlerts.push(alert);
+        }
+      }
+    } else {
+      if (
+        this._state.pomodoro.status === "ringing" &&
+        !findAlertBySource(this._state.activeAlerts, "pomodoro", POMODORO_SOURCE_ID)
+      ) {
+        this._state.pomodoro.status = "idle";
+        mutated = true;
+      }
+      const needsRunningDndSync = this._state.pomodoro.status === "running";
+      const hasStuckAutoDnd =
+        this._state.pomodoro.status !== "running" &&
+        this._state.pomodoro.priorDndState === false &&
+        this._dndActive === true;
+      if ((needsRunningDndSync || hasStuckAutoDnd) && this._reconcilePomodoroDnd(effects)) {
+        mutated = true;
+      }
+    }
+
     // 4. Re-emit notifications and coordinated audio for surviving active alerts
     for (let i = 0; i < this._state.activeAlerts.length; i++) {
       const alert = this._state.activeAlerts[i];
@@ -433,18 +565,32 @@ export class ClockEngine {
     this._settings = normalizeSettings(rawSettings);
 
     const effects: EngineEffect[] = [];
+    let mutated = false;
     const resolvedTab = resolveVisibleSubTab(this._state.activeSubTab, this._settings);
     if (resolvedTab !== this._state.activeSubTab) {
       this._state.activeSubTab = resolvedTab;
-      effects.push({ type: "persistState", state: this.serializeState() });
+      mutated = true;
     }
 
-    if (this._state.pomodoro.status === "idle" && this._state.pomodoro.phase === "work") {
-      const nextWorkMs = this._settings.pomodoroWorkMinutes * 60 * 1000;
-      if (this._state.pomodoro.durationMs !== nextWorkMs) {
-        this._state.pomodoro.durationMs = nextWorkMs;
-        this._state.pomodoro.remainingMs = nextWorkMs;
+    if (this._state.pomodoro.status === "idle") {
+      const nextPhaseMs = getPomodoroPhaseDurationMs(this._state.pomodoro.phase, this._settings);
+      if (
+        this._state.pomodoro.durationMs !== nextPhaseMs ||
+        this._state.pomodoro.remainingMs !== nextPhaseMs
+      ) {
+        this._state.pomodoro.durationMs = nextPhaseMs;
+        this._state.pomodoro.remainingMs = nextPhaseMs;
+        mutated = true;
       }
+    }
+
+    if (this._reconcilePomodoroDnd(effects)) {
+      mutated = true;
+      this._syncAudioEffect(effects, false);
+    }
+
+    if (mutated) {
+      effects.push({ type: "persistState", state: this.serializeState() });
     }
 
     return {
@@ -489,6 +635,44 @@ export class ClockEngine {
         effects,
         effectiveNow,
       );
+    }
+
+    const pomodoroResult = completePomodoroIfExpired(
+      this._state.pomodoro,
+      this._settings,
+      effectiveNow,
+    );
+    if (pomodoroResult.completed) {
+      mutated = true;
+      this._state.pomodoro = pomodoroResult.state;
+      this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+      if (pomodoroResult.completedPhase === "work") {
+        // Restore prior DND before enqueuing Work-complete notification/chime
+        this._reconcilePomodoroDnd(effects);
+        this._enqueueAlert(
+          {
+            sourceType: "pomodoro",
+            sourceId: POMODORO_SOURCE_ID,
+            label: pomodoroResult.completionLabel,
+            startedAtMs: pomodoroResult.completedAtMs,
+          },
+          effects,
+          effectiveNow,
+        );
+      } else {
+        // Enqueue Break-complete notification under Break's DND state, then apply Work auto-DND if auto-advanced
+        this._enqueueAlert(
+          {
+            sourceType: "pomodoro",
+            sourceId: POMODORO_SOURCE_ID,
+            label: pomodoroResult.completionLabel,
+            startedAtMs: pomodoroResult.completedAtMs,
+          },
+          effects,
+          effectiveNow,
+        );
+        this._reconcilePomodoroDnd(effects);
+      }
     }
 
     const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
@@ -830,6 +1014,82 @@ export class ClockEngine {
               toastMessage: toastMessage,
             });
           }
+        }
+        break;
+      }
+      // Pomodoro (#7)
+      case "pomodoroStart": {
+        const res = startPomodoro(this._state.pomodoro, this._settings, effectiveNow);
+        if (res.changed) {
+          this._state.pomodoro = res.state;
+          const hadAlert = this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+          const dndChanged = this._reconcilePomodoroDnd(effects);
+          if (hadAlert || dndChanged) {
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "pomodoroPause": {
+        const res = pausePomodoro(this._state.pomodoro, effectiveNow);
+        if (res.changed) {
+          this._state.pomodoro = res.state;
+          if (this._reconcilePomodoroDnd(effects)) {
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "pomodoroToggle": {
+        const wasRunning = this._state.pomodoro.status === "running";
+        const res = wasRunning
+          ? pausePomodoro(this._state.pomodoro, effectiveNow)
+          : startPomodoro(this._state.pomodoro, this._settings, effectiveNow);
+        if (res.changed) {
+          this._state.pomodoro = res.state;
+          const hadAlert =
+            !wasRunning && this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+          const dndChanged = this._reconcilePomodoroDnd(effects);
+          if (hadAlert || dndChanged) {
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "pomodoroReset": {
+        const res = resetPomodoro(
+          this._state.pomodoro,
+          this._settings,
+          command.resetCycle === true,
+        );
+        const hadAlert = this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+        if (res.changed) {
+          this._state.pomodoro = res.state;
+        }
+        const dndChanged = this._reconcilePomodoroDnd(effects);
+        if (hadAlert || dndChanged) {
+          this._syncAudioEffect(effects, false);
+        }
+        if (res.changed || hadAlert || dndChanged) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "pomodoroSkip": {
+        const res = skipPomodoroPhase(this._state.pomodoro, this._settings);
+        const hadAlert = this._dismissAlertBySource("pomodoro", POMODORO_SOURCE_ID, effects);
+        if (res.changed) {
+          this._state.pomodoro = res.state;
+        }
+        const dndChanged = this._reconcilePomodoroDnd(effects);
+        if (hadAlert || dndChanged) {
+          this._syncAudioEffect(effects, false);
+        }
+        if (res.changed || hadAlert || dndChanged) {
+          effects.push({ type: "persistState", state: this.serializeState() });
         }
         break;
       }

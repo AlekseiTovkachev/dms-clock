@@ -87,6 +87,12 @@ DashTabComponent {
     focusTarget: subTabBar
     implicitHeight: Math.max(DashMetrics.tabMinHeight, mainColumn.implicitHeight + Theme.spacingM * 2)
 
+    onSubTabModelChanged: {
+        if (subTabBar && typeof subTabBar.snapIndicator === "function") {
+            subTabBar.snapIndicator();
+        }
+    }
+
     function selectSubTabByIndex(index) {
         if (index < 0 || index >= visibleTabIds.length)
             return;
