@@ -526,23 +526,42 @@ test("projection handles empty labels, same-source alert tie-breaking, and hidde
   assert.equal(hiddenPomoRing.targetSubTab, "alarm");
 });
 
-test("Auto hides idle and paused work, Always and Hidden override live state", () => {
+test("Auto shows active and paused work, hides when idle, and Always/Hidden override", () => {
   const engine = createClockEngine({ nowMs: BASE_NOW });
   const visible = () => engine.getSnapshot(BASE_NOW).barVisible;
   assert.equal(visible(), false);
   engine.updateSettings({ barVisibility: "always" }, BASE_NOW);
   assert.equal(visible(), true);
   engine.updateSettings({ barVisibility: "auto" }, BASE_NOW);
+  assert.equal(visible(), false);
+
+  // Timer: visible while running and paused, hidden when deleted
   engine.dispatch({ type: "startTimer", id: "tea", durationMs: 1000 }, BASE_NOW);
   assert.equal(visible(), true);
   engine.dispatch({ type: "pauseTimer", id: "tea" }, BASE_NOW);
-  assert.equal(visible(), false);
+  assert.equal(visible(), true);
   assert.equal(engine.getSurfaceProjection(BASE_NOW, true, { pausedTimerId: "tea" }).isPaused, true);
   engine.dispatch({ type: "resumeTimer", id: "tea" }, BASE_NOW);
   engine.tick(BASE_NOW + 1200);
   assert.equal(visible(), true);
   engine.updateSettings({ barVisibility: "hidden" }, BASE_NOW + 1200);
   assert.equal(visible(), false);
+  engine.updateSettings({ barVisibility: "auto" }, BASE_NOW + 1200);
+  engine.dispatch({ type: "deleteTimer", id: "tea" }, BASE_NOW + 1200);
+  assert.equal(visible(), false);
+
+  // Pomodoro & Stopwatch: stay visible when paused, hide when reset
+  engine.dispatch({ type: "pomodoroStart" }, BASE_NOW + 1200);
+  engine.dispatch({ type: "pomodoroPause" }, BASE_NOW + 2200);
+  assert.equal(engine.getSnapshot(BASE_NOW + 2200).barVisible, true);
+  engine.dispatch({ type: "pomodoroReset", resetCycle: true }, BASE_NOW + 2200);
+  assert.equal(engine.getSnapshot(BASE_NOW + 2200).barVisible, false);
+
+  engine.dispatch({ type: "stopwatchStart" }, BASE_NOW + 2200);
+  engine.dispatch({ type: "stopwatchPause" }, BASE_NOW + 3200);
+  assert.equal(engine.getSnapshot(BASE_NOW + 3200).barVisible, true);
+  engine.dispatch({ type: "stopwatchReset" }, BASE_NOW + 3200);
+  assert.equal(engine.getSnapshot(BASE_NOW + 3200).barVisible, false);
 });
 
 test("middle click targets the projected item, then resumes paused work", () => {

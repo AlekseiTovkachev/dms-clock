@@ -326,7 +326,7 @@ export function quickItems(state, projection, now) {
         });
     }
     const sw = state.stopwatch;
-    if (sw.running || sw.accumulatedMs > 0) {
+    if (sw.running || sw.accumulatedMs > 0 || sw.laps.length > 0) {
         items.push({
             title: "Stopwatch",
             time: formatStopwatchDuration(getStopwatchElapsedMs(sw, now), { precision: "seconds" }),

@@ -14,6 +14,20 @@ PluginComponent {
     property real idleTime: Date.now()
     readonly property var projection: daemon?.clockState ? daemon.getSurfaceProjection(now) : null
     readonly property var items: projection ? daemon.quickItems(projection, now) : []
+    readonly property bool showingPausedItem: !(projection?.isActive) && items.length > 0
+    readonly property string pillIconName: showingPausedItem ? "pause" : (projection?.icon ?? "alarm")
+    readonly property string pillText: showingPausedItem
+        ? (items[0]?.time ?? "")
+        : (projection?.compactText ?? I18n.trFor("dmsClock", "Clock"))
+
+    function pausedItemSubTab(item) {
+        switch (item?.primary?.type) {
+        case "resumeTimer": return "timer";
+        case "pomodoroStart": return "pomodoro";
+        case "stopwatchStart": return "stopwatch";
+        default: return projection?.targetSubTab ?? "alarm";
+        }
+    }
 
     onShouldShowPillChanged: setVisibilityOverride(shouldShowPill)
     Component.onCompleted: setVisibilityOverride(shouldShowPill)
@@ -27,15 +41,16 @@ PluginComponent {
     }
 
     component PillIcon: DIcon {
-        name: root.projection?.icon ?? "alarm"
+        name: root.pillIconName
         size: root.iconSize
         color: root.projection?.isRinging ? Theme.error : Theme.widgetIconColor
+        opacity: root.showingPausedItem ? 0.78 : 1
         SequentialAnimation on opacity {
             running: root.surfaceLive && !!root.projection?.isRinging
             loops: Animation.Infinite
             NumberAnimation { from: 1; to: 0.4; duration: 540 }
             NumberAnimation { from: 0.4; to: 1; duration: 540 }
-            onRunningChanged: if (!running) opacity = 1
+            onRunningChanged: if (!running) opacity = root.showingPausedItem ? 0.78 : 1
         }
     }
 
@@ -50,10 +65,11 @@ PluginComponent {
             PillIcon { anchors.verticalCenter: parent.verticalCenter }
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.projection?.compactText ?? I18n.trFor("dmsClock", "Clock")
+                text: root.pillText
                 font.pixelSize: root.textSize
                 font.features: ({ "tnum": 1 })
                 color: root.projection?.isRinging ? Theme.error : Theme.widgetTextColor
+                opacity: root.showingPausedItem ? 0.78 : 1
             }
             QuickTap {}
         }
@@ -65,11 +81,12 @@ PluginComponent {
             PillIcon { anchors.horizontalCenter: parent.horizontalCenter }
             StyledText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: (root.projection?.compactText ?? "").replace(/[: ]/g, "\n")
+                text: root.pillText.replace(/[: ]/g, "\n")
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: root.textSize
                 font.features: ({ "tnum": 1 })
                 color: root.projection?.isRinging ? Theme.error : Theme.widgetTextColor
+                opacity: root.showingPausedItem ? 0.78 : 1
             }
             QuickTap {}
         }
@@ -181,7 +198,10 @@ PluginComponent {
                 buttonHeight: Theme.buttonHeightS
                 onClicked: {
                     root.closePopout()
-                    if (root.projection) root.daemon?.setActiveSubTab(root.projection.targetSubTab)
+                    if (root.showingPausedItem)
+                        root.daemon?.setActiveSubTab(root.pausedItemSubTab(root.items[0]))
+                    else if (root.projection)
+                        root.daemon?.setActiveSubTab(root.projection.targetSubTab)
                     root.runPillAction((x, y, w, section, screen) => {
                         const service = root.popoutService || PopoutService
                         service.toggleDankDash("plugin_" + root.pluginId, x, y, w, section, screen)

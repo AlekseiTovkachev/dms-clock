@@ -138,7 +138,7 @@ ShellRoot {
                     break
                 case 3:
                     check(firstRing.value === pausedValue, "Timer ring moved while paused")
-                    check(timer.status === "paused" && !bar.effectiveVisible, "Card pause and auto-hide")
+                    check(timer.status === "paused" && bar.effectiveVisible && bar.showingPausedItem, "Card pause keeps pill visible")
                     click(findButton(card, "Resume"))
                     break
                 case 4:
@@ -190,6 +190,8 @@ ShellRoot {
                     daemon.deleteTimer(timer.id)
                     break
                 case 15:
+                    daemon.pluginData = { barVisibility: "auto" }
+                    check(!bar.effectiveVisible, "Auto hides pill once idle")
                     check(!findItem(countdown, item => item.sweep !== undefined), "Deleted ring still visible")
                     check(!findItem(countdown, item => item.iconName === "edit"), "Preset edits should be hidden")
                     click(findItem(countdown, item => item.iconName === "tune"))

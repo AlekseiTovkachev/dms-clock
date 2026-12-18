@@ -42,14 +42,32 @@ function computeHasActiveWork(state) {
     }
     return false;
 }
-function computeBarVisible(settings, hasActiveWork) {
+function computeHasBarWork(state) {
+    if (computeHasActiveWork(state)) {
+        return true;
+    }
+    if (state.stopwatch.accumulatedMs > 0 || state.stopwatch.laps.length > 0) {
+        return true;
+    }
+    if (state.pomodoro.status === "paused") {
+        return true;
+    }
+    for (let i = 0; i < state.timers.length; i++) {
+        const timer = state.timers[i];
+        if (timer && timer.status === "paused") {
+            return true;
+        }
+    }
+    return false;
+}
+function computeBarVisible(settings, hasBarWork) {
     if (settings.barVisibility === "always") {
         return true;
     }
     if (settings.barVisibility === "hidden") {
         return false;
     }
-    return hasActiveWork;
+    return hasBarWork;
 }
 export class ClockEngine {
     constructor(options) {
@@ -197,6 +215,7 @@ export class ClockEngine {
         const activeSubTab = resolveVisibleSubTab(stateCopy.activeSubTab, settingsCopy);
         stateCopy.activeSubTab = activeSubTab;
         const hasActiveWork = computeHasActiveWork(stateCopy);
+        const hasBarWork = computeHasBarWork(stateCopy);
         return {
             nowMs: effectiveNow,
             state: stateCopy,
@@ -205,7 +224,7 @@ export class ClockEngine {
             activeSubTab: activeSubTab,
             ringingAlerts: stateCopy.activeAlerts,
             hasActiveWork: hasActiveWork,
-            barVisible: computeBarVisible(settingsCopy, hasActiveWork),
+            barVisible: computeBarVisible(settingsCopy, hasBarWork),
         };
     }
     serializeState() {
