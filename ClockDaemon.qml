@@ -19,22 +19,14 @@ QtObject {
     property var snapshot: null
     property int stateRevision: 0
 
-    // Coordinated single audio stream state
-    property bool _audioPlaying: false
-    property string _audioMode: "silent"
-    property string _audioSound: ""
-    property string _audioAlertId: ""
-    property bool _audioUsingFallbackPlayer: false
-    property bool _audioUsingFallbackSound: false
-    property int _audioPlaybackGen: 0
-    property var _activeAudioProcess: null
-
-    readonly property SoundPreview preview: SoundPreview {}
+    readonly property AudioPlayer _alertAudio: AudioPlayer {
+        onChimeFinished: alertId => root.dispatch({ type: "alertChimeFinished", alertId: alertId })
+    }
+    readonly property AudioPlayer preview: AudioPlayer { showToasts: true }
     readonly property bool previewPlaying: preview.playing
     readonly property string previewSoundPath: preview.path
 
     property var _activeNotifications: ({})
-    readonly property string _defaultSoundPath: "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
 
     readonly property var clockState: snapshot ? snapshot.state : null
     readonly property var stopwatch: clockState ? clockState.stopwatch : null
@@ -115,60 +107,8 @@ QtObject {
         _applyEffects(result.effects);
     }
 
-    function _stopAudioImmediate() {
-        _audioPlaybackGen += 1;
-        _audioPlaying = false;
-        _audioMode = "silent";
-        _audioSound = "";
-        _audioAlertId = "";
-        _audioUsingFallbackPlayer = false;
-        _audioUsingFallbackSound = false;
-        _audioLoopTimer.stop();
-        if (_activeAudioProcess) {
-            const proc = _activeAudioProcess;
-            _activeAudioProcess = null;
-            proc.running = false;
-        }
-    }
-
-    function _launchAudioPlayback() {
-        if (!_audioPlaying || !_audioSound)
-            return;
-        if (_activeAudioProcess) {
-            const prev = _activeAudioProcess;
-            _activeAudioProcess = null;
-            prev.running = false;
-        }
-        const soundPath = _audioUsingFallbackSound ? _defaultSoundPath : _audioSound;
-        const player = _audioUsingFallbackPlayer ? "paplay" : "pw-play";
-        _audioPlaybackGen += 1;
-        const proc = _audioProcessComponent.createObject(root, {
-            playbackGen: _audioPlaybackGen,
-            command: [player, soundPath]
-        });
-        if (!proc)
-            return;
-        _activeAudioProcess = proc;
-        proc.running = true;
-    }
-
-    function _handleSyncAudio(effect) {
-        if (!effect.playing || effect.mode === "silent" || !effect.sound) {
-            _stopAudioImmediate();
-            return;
-        }
-        _audioLoopTimer.stop();
-        _audioPlaying = true;
-        _audioMode = effect.mode;
-        _audioSound = effect.sound;
-        _audioAlertId = effect.alertId || "";
-        _audioUsingFallbackPlayer = false;
-        _audioUsingFallbackSound = false;
-        _launchAudioPlayback();
-    }
-
     function stopTestSound() { preview.stop(); }
-    function testSound(modeOrPath) { return preview.play(modeOrPath || "alarm", root.settings); }
+    function testSound(modeOrPath) { return preview.playPreview(modeOrPath || "alarm", root.settings); }
 
     function _resolveNotificationIcon(alertId) {
         const alert = ringingAlerts.find(a => a && a.id === alertId);
@@ -261,7 +201,7 @@ QtObject {
                     root.pluginService.savePluginState(root.pluginId, "clockState", effect.state);
                 break;
             case "syncAudio":
-                _handleSyncAudio(effect);
+                _alertAudio.sync(effect);
                 break;
             case "showNotification":
                 _handleShowNotification(effect);
@@ -532,7 +472,7 @@ QtObject {
     }
 
     Component.onDestruction: {
-        _stopAudioImmediate();
+        _alertAudio.stop();
         stopTestSound();
         _cleanupAllNotifications();
         cancelCityWeatherFetch();
@@ -570,59 +510,6 @@ QtObject {
     readonly property Connections _sessionDataConnections: Connections {
         target: SessionData
         function onDoNotDisturbChanged() { root._syncDndState(); }
-    }
-
-    readonly property Component _audioProcessComponent: Component {
-        Process {
-            id: audioProc
-            property int playbackGen: 0
-            running: false
-
-            onExited: (exitCode, exitStatus) => {
-                if (root._activeAudioProcess === audioProc)
-                    root._activeAudioProcess = null;
-                const isCurrent = audioProc.playbackGen === root._audioPlaybackGen;
-                audioProc.destroy();
-
-                if (!isCurrent || !root._audioPlaying)
-                    return;
-
-                if (exitCode !== 0) {
-                    if (!root._audioUsingFallbackPlayer) {
-                        root._audioUsingFallbackPlayer = true;
-                        root._launchAudioPlayback();
-                        return;
-                    }
-                    if (!root._audioUsingFallbackSound && root._audioSound !== root._defaultSoundPath) {
-                        root._audioUsingFallbackPlayer = false;
-                        root._audioUsingFallbackSound = true;
-                        root._launchAudioPlayback();
-                        return;
-                    }
-                    const failedAlertId = root._audioAlertId;
-                    const failedMode = root._audioMode;
-                    root._audioPlaying = false;
-                    if (failedMode === "chime" && failedAlertId)
-                        root.dispatch({ type: "alertChimeFinished", alertId: failedAlertId });
-                    return;
-                }
-
-                if (root._audioMode === "loop") {
-                    root._audioLoopTimer.restart();
-                } else if (root._audioMode === "chime") {
-                    const finishedAlertId = root._audioAlertId;
-                    root._audioPlaying = false;
-                    if (finishedAlertId)
-                        root.dispatch({ type: "alertChimeFinished", alertId: finishedAlertId });
-                }
-            }
-        }
-    }
-
-    readonly property Timer _audioLoopTimer: Timer {
-        interval: 250
-        repeat: false
-        onTriggered: if (root._audioPlaying && root._audioMode === "loop") root._launchAudioPlayback()
     }
 
     readonly property Component _notifyProcessComponent: Component {

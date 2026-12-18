@@ -19,7 +19,7 @@ PluginSettings {
     readonly property string selectedSection: sectionTabs[sectionIndex]?.value ?? "all"
 
     property string activePreviewMode: ""
-    readonly property SoundPreview localPreview: SoundPreview {}
+    readonly property AudioPlayer localPreview: AudioPlayer { showToasts: true }
     readonly property bool isPreviewPlaying: daemon ? daemon.previewPlaying : localPreview.playing
 
     readonly property var sectionTabs: [
@@ -62,7 +62,7 @@ PluginSettings {
     function playSoundPreview(modeKey, resolvedPath) {
         const target = resolvedPath || modeKey || "alarm";
         if (daemon) daemon.testSound(target);
-        else localPreview.play(target, null);
+        else localPreview.playPreview(target, null);
         activePreviewMode = modeKey || "";
     }
 

@@ -6,7 +6,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cp -r ClockDaemon.qml engine "$dir"
 mkdir "$dir/components"
-cp components/SoundPreview.qml "$dir/components"
+cp components/AudioPlayer.qml "$dir/components"
 cd "$dir"
 mkdir Common Services
 singleton() {
