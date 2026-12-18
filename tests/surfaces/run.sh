@@ -17,7 +17,7 @@ cd "$tmp"
 env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
     QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
-    dbus-run-session -- timeout 20 bash -ec '
+    dbus-run-session -- timeout 30 bash -ec '
         echo "xwayland disable" > sway.conf
         sway -c "$PWD/sway.conf" >sway.log 2>&1 &
         pid=$!
@@ -34,5 +34,5 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \
         cat sway.log
         exit 1
     ' >log 2>&1 || { cat log; exit 1; }
-if grep -E "TimerView.qml.*(TypeError|ReferenceError)" log; then exit 1; fi
+if grep -E "(TimerView|StopwatchView).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
 grep 'SURFACES PASS' log || { cat log; exit 1; }

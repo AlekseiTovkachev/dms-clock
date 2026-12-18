@@ -96,6 +96,7 @@ ShellRoot {
         property var firstRing
         property int step: 0
         property real endTime
+        property real lapButtonY
         property real emptyStopwatchHeight
         property real pausedValue
         onTriggered: {
@@ -228,17 +229,36 @@ ShellRoot {
                         break
                     }
                     daemon.setActiveSubTab("stopwatch")
-                    daemon.stopwatchStart()
                     break
                 case 26:
-                    daemon.stopwatchLap()
+                    check(!findButton(tab, "Lap") && !findItem(tab, item => item.iconName === "restart_alt"), "Idle controls")
+                    click(findButton(tab, "Start"))
                     break
                 case 27:
-                    check(tab.height > emptyStopwatchHeight, "Laps did not expand the panel")
-                    checkBottomGap()
-                    daemon.stopwatchReset()
+                    check(daemon.stopwatchRunning, "Start stopwatch")
+                    lapButtonY = findButton(tab, "Lap").mapToItem(tab, 0, 0).y
+                    click(findButton(tab, "Lap"))
                     break
                 case 28:
+                    check(tab.height > emptyStopwatchHeight, "Laps did not expand the panel")
+                    checkBottomGap()
+                    check(daemon.stopwatch.laps.length === 1, "Lap missing")
+                    check(findButton(tab, "Lap").mapToItem(tab, 0, 0).y === lapButtonY, "Lap button moved")
+                    click(findButton(tab, "Lap"))
+                    break
+                case 29:
+                    check(daemon.stopwatch.laps.length === 2, "Second lap missing")
+                    click(findButton(tab, "Pause"))
+                    break
+                case 30:
+                    check(!daemon.stopwatchRunning && !findButton(tab, "Lap"), "Paused controls")
+                    click(findButton(tab, "Resume"))
+                    break
+                case 31:
+                    check(daemon.stopwatchRunning, "Resume stopwatch")
+                    click(findItem(tab, item => item.iconName === "restart_alt"))
+                    break
+                case 32:
                     check(tab.height === emptyStopwatchHeight, "Panel did not shrink after reset")
                     checkBottomGap()
                     console.log("SURFACES PASS")

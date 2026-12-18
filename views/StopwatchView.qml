@@ -12,27 +12,11 @@ Item {
 
     property real _displayNowMs: Date.now()
 
-    readonly property var stopwatch: {
-        const _rev = daemon ? daemon.stateRevision : 0;
-        if (daemon && daemon.stopwatch)
-            return daemon.stopwatch;
-        return {
-            running: false,
-            startedAtMs: null,
-            accumulatedMs: 0,
-            laps: []
-        };
-    }
-    readonly property bool stopwatchRunning: stopwatch.running === true
-    readonly property var laps: Array.isArray(stopwatch.laps) ? stopwatch.laps : []
+    readonly property var stopwatch: daemon?.stopwatch ?? null
+    readonly property bool stopwatchRunning: stopwatch?.running ?? false
+    readonly property var laps: stopwatch?.laps ?? []
     readonly property int lapCount: laps.length
-    readonly property var reversedLaps: {
-        const out = [];
-        for (let i = laps.length - 1; i >= 0; i--) {
-            out.push(laps[i]);
-        }
-        return out;
-    }
+    readonly property string elapsedText: ClockEngineMod.formatStopwatchDuration(elapsedMs)
     readonly property real elapsedMs: ClockEngineMod.getStopwatchElapsedMs(stopwatch, _displayNowMs)
     readonly property real currentLapSplitMs: ClockEngineMod.getCurrentLapSplitMs(stopwatch, _displayNowMs)
     readonly property bool hasElapsed: elapsedMs > 0 || stopwatchRunning || lapCount > 0
@@ -81,23 +65,19 @@ Item {
 
     onStopwatchRunningChanged: _refreshDisplayClock()
 
-    Connections {
-        target: root.daemon
-        enabled: root.daemon !== null
-        function onStateRevisionChanged() {
-            root._refreshDisplayClock();
-        }
+    FrameAnimation {
+        running: root.live && root.visible && root.stopwatchRunning
+        onTriggered: root._refreshDisplayClock()
     }
 
-    // High-frequency (~25fps) display timer gated strictly behind live && visible && stopwatchRunning
-    // so hidden DDash / inactive tabs / paused state consume zero repaint CPU.
-    Timer {
-        id: displayTimer
-        interval: 40
-        repeat: true
-        triggeredOnStart: true
-        running: root.live && root.visible && root.stopwatchRunning
-        onTriggered: root._displayNowMs = Date.now()
+    component LapTime: StyledText {
+        required property real duration
+        text: ClockEngineMod.formatStopwatchDuration(duration)
+        font.features: ({ "tnum": 1 })
+        font.pixelSize: Theme.fontSizeMedium
+        horizontalAlignment: Text.AlignRight
+        minimumPixelSize: 11
+        fontSizeMode: Text.HorizontalFit
     }
 
     ColumnLayout {
@@ -107,94 +87,92 @@ Item {
 
         DCard {
             id: heroCard
-            Layout.fillHeight: true
+            Layout.fillHeight: !lapsCard.visible
             Layout.fillWidth: true
-            implicitHeight: heroCol.implicitHeight + pad * 2
+            implicitHeight: heroCol.implicitHeight + pad * 4
             pad: Theme.spacingL
 
             Column {
                 id: heroCol
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.top: parent.top
+                anchors.topMargin: heroCard.pad
                 width: parent.width
                 spacing: Theme.spacingM
 
-                NumericText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    isMonospace: false
-                    text: ClockEngineMod.formatStopwatchDuration(root.elapsedMs)
-                    reserveText: root.elapsedMs >= 3600000 ? "00:00:00.000" : "00:00.000"
-                    font.pixelSize: Theme.fontSizeDisplayLarge
-                    font.weight: Theme.fontWeightMedium
-                    color: root.stopwatchRunning ? Theme.primary : heroCard.contentColor
-                }
-
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Theme.spacingS
-                    visible: root.lapCount > 0
+                Item {
+                    id: readout
+                    width: parent.width
+                    implicitHeight: wholeTime.implicitHeight
+                    readonly property real digitSize: Math.min(68, width / (root.elapsedMs >= 3600000 ? 6.6 : 4.8))
 
                     StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.trFor("dmsClock", "Current lap")
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: heroCard.mutedColor
+                        id: wholeTime
+                        x: (parent.width - width - fraction.width) / 2
+                        text: root.elapsedText.slice(0, -4)
+                        font.pixelSize: readout.digitSize
+                        font.weight: Theme.fontWeightMedium
+                        font.features: ({ "tnum": 1 })
+                        color: heroCard.contentColor
                     }
 
-                    NumericText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        isMonospace: false
-                        text: ClockEngineMod.formatStopwatchDuration(root.currentLapSplitMs)
-                        reserveText: "00:00.000"
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Theme.fontWeightMedium
-                        color: heroCard.contentColor
+                    StyledText {
+                        id: fraction
+                        anchors.left: wholeTime.right
+                        anchors.baseline: wholeTime.baseline
+                        text: root.elapsedText.slice(-4)
+                        font.pixelSize: readout.digitSize * 0.55
+                        font.features: ({ "tnum": 1 })
+                        color: heroCard.mutedColor
                     }
                 }
 
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Theme.spacingS
+                Item {
+                    width: parent.width
+                    height: primary.height
 
-                    DButton {
-                        text: I18n.trFor("dmsClock", "Reset")
+                    DActionButton {
+                        visible: root.hasElapsed
+                        anchors.right: primary.left
+                        anchors.rightMargin: Theme.spacingL
+                        anchors.verticalCenter: parent.verticalCenter
+                        tooltipText: I18n.trFor("dmsClock", "Reset stopwatch")
                         iconName: "restart_alt"
-                        variant: "tonal"
-                        enabled: root.hasElapsed
-                        onClicked: {
-                            if (root.daemon) {
-                                root.daemon.stopwatchReset();
-                                root._refreshDisplayClock();
-                            }
-                        }
+                        buttonSize: primary.height
+                        onClicked: root.daemon.stopwatchReset()
+                    }
+
+                    StyledText {
+                        id: primaryLabelMetrics
+                        visible: false
+                        text: I18n.trFor("dmsClock", "Resume")
+                        font.pixelSize: primary.labelSize
+                        font.weight: Theme.fontWeightMedium
                     }
 
                     DButton {
-                        id: primaryToggleButton
-                        text: root.stopwatchRunning
-                              ? I18n.trFor("dmsClock", "Pause")
-                              : (root.hasElapsed ? I18n.trFor("dmsClock", "Resume") : I18n.trFor("dmsClock", "Start"))
-                        reserveText: I18n.trFor("dmsClock", "Resume")
+                        id: primary
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: root.stopwatchRunning ? I18n.trFor("dmsClock", "Pause")
+                            : root.hasElapsed ? I18n.trFor("dmsClock", "Resume") : I18n.trFor("dmsClock", "Start")
+                        minimumWidth: Math.max(Theme.buttonMinWidth,
+                            primaryLabelMetrics.implicitWidth + iconSize + horizontalPadding * 2 + Theme.spacingM)
                         iconName: root.stopwatchRunning ? "pause" : "play_arrow"
                         variant: "filled"
-                        onClicked: {
-                            if (root.daemon) {
-                                root.daemon.stopwatchToggle();
-                                root._refreshDisplayClock();
-                            }
-                        }
+                        buttonHeight: 44
+                        enabled: !!root.daemon
+                        onClicked: root.daemon.stopwatchToggle()
                     }
 
                     DButton {
+                        visible: root.stopwatchRunning
+                        anchors.left: primary.right
+                        anchors.leftMargin: Theme.spacingS
+                        anchors.verticalCenter: parent.verticalCenter
                         text: I18n.trFor("dmsClock", "Lap")
                         iconName: "flag"
-                        variant: "tonal"
-                        enabled: root.stopwatchRunning
-                        onClicked: {
-                            if (root.daemon) {
-                                root.daemon.stopwatchLap();
-                                root._refreshDisplayClock();
-                            }
-                        }
+                        variant: "text"
+                        buttonHeight: primary.height
+                        onClicked: root.daemon.stopwatchLap()
                     }
                 }
             }
@@ -202,151 +180,123 @@ Item {
 
         DCard {
             id: lapsCard
+            Layout.fillHeight: true
             Layout.fillWidth: true
             visible: root.lapCount > 0
-            implicitHeight: visible ? lapsContainer.implicitHeight + pad * 2 : 0
-            pad: Theme.spacingM
+            implicitHeight: lapsContainer.implicitHeight + pad * 2
+            pad: Theme.spacingL
 
-            Column {
+            ColumnLayout {
                 id: lapsContainer
-                width: parent.width
+                anchors.fill: parent
                 spacing: Theme.spacingS
 
-                Item {
-                    width: parent.width
-                    height: Math.max(lapsHeaderText.implicitHeight, copyLapsButton.implicitHeight)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingS
 
-                    StyledText {
-                        id: lapsHeaderText
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.trFor("dmsClock", "Laps (%1)").arg(root.lapCount)
-                        font.pixelSize: Theme.fontSizeMedium
-                        font.weight: Theme.fontWeightMedium
-                        color: lapsCard.contentColor
+                    Item {
+                        implicitWidth: currentLapLabel.implicitWidth + Theme.spacingS + currentLapValue.implicitWidth
+                        implicitHeight: Math.max(currentLapLabel.implicitHeight, currentLapValue.implicitHeight)
+
+                        StyledText {
+                            id: currentLapLabel
+                            anchors.left: parent.left
+                            anchors.baseline: currentLapValue.baseline
+                            text: I18n.trFor("dmsClock", "Current lap")
+                            color: lapsCard.mutedColor
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+
+                        LapTime {
+                            id: currentLapValue
+                            anchors.left: currentLapLabel.right
+                            anchors.leftMargin: Theme.spacingS
+                            anchors.verticalCenter: parent.verticalCenter
+                            duration: root.currentLapSplitMs
+                            font.weight: Theme.fontWeightMedium
+                            color: lapsCard.accentColor
+                        }
                     }
 
-                    DButton {
-                        id: copyLapsButton
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.trFor("dmsClock", "Copy Laps")
+                    Item { Layout.fillWidth: true }
+
+                    DActionButton {
+                        tooltipText: I18n.trFor("dmsClock", "Copy laps")
                         iconName: "content_copy"
-                        variant: "tonal"
-                        buttonHeight: Theme.buttonHeightXS
-                        enabled: root.lapCount > 0
-                        onClicked: {
-                            if (root.daemon)
-                                root.daemon.stopwatchCopyLaps();
-                        }
+                        onClicked: root.daemon.stopwatchCopyLaps()
                     }
                 }
 
-                Item {
-                    width: parent.width
-                    height: Theme.fontSizeSmall + Theme.spacingXS
+                Row {
+                    Layout.fillWidth: true
 
                     StyledText {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width * 0.24
                         text: I18n.trFor("dmsClock", "Lap")
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
 
                     StyledText {
-                        anchors.right: totalHeader.left
-                        anchors.rightMargin: Theme.spacingXL
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 96
-                        horizontalAlignment: Text.AlignRight
+                        width: parent.width * 0.38
                         text: I18n.trFor("dmsClock", "Split")
+                        horizontalAlignment: Text.AlignRight
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
 
                     StyledText {
-                        id: totalHeader
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 96
-                        horizontalAlignment: Text.AlignRight
+                        width: parent.width * 0.38
                         text: I18n.trFor("dmsClock", "Total")
+                        horizontalAlignment: Text.AlignRight
                         font.pixelSize: Theme.fontSizeSmall
                         color: lapsCard.mutedColor
                     }
                 }
 
                 Rectangle {
-                    width: parent.width
-                    height: 1
+                    Layout.fillWidth: true
+                    implicitHeight: 1
                     color: Theme.outlineVariant
                 }
 
-                Flickable {
-                    id: lapsFlickable
-                    width: parent.width
-                    height: Math.min(lapsListCol.implicitHeight, 240)
-                    contentWidth: width
-                    contentHeight: lapsListCol.implicitHeight
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    implicitHeight: Math.min(count * Theme.buttonHeightS, 240)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    model: root.lapCount
+                    onCountChanged: positionViewAtBeginning()
 
-                    Column {
-                        id: lapsListCol
-                        width: lapsFlickable.width
+                    delegate: Row {
+                        id: lapRow
+                        required property int index
+                        readonly property var lap: root.laps[root.lapCount - index - 1]
+                        width: ListView.view.width
+                        height: Math.min(Theme.buttonHeightM, ListView.view.height / Math.min(6, Math.max(1, root.lapCount)))
 
-                        Repeater {
-                            model: root.reversedLaps
+                        StyledText {
+                            width: parent.width * 0.24
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: String(lapRow.lap?.index ?? "").padStart(2, "0")
+                            font.pixelSize: Theme.fontSizeMedium
+                            color: lapsCard.mutedColor
+                        }
 
-                            Item {
-                                id: lapRow
+                        LapTime {
+                            width: parent.width * 0.38
+                            anchors.verticalCenter: parent.verticalCenter
+                            duration: lapRow.lap?.splitMs ?? 0
+                            color: lapsCard.contentColor
+                        }
 
-                                required property int index
-                                required property var modelData
-
-                                width: lapsListCol.width
-                                height: Theme.buttonHeightXS
-
-                                StyledText {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: I18n.trFor("dmsClock", "Lap %1").arg(lapRow.modelData.index)
-                                    font.pixelSize: Theme.fontSizeMedium
-                                    color: lapsCard.mutedColor
-                                }
-
-                                NumericText {
-                                    anchors.right: totalText.left
-                                    anchors.rightMargin: Theme.spacingXL
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    isMonospace: false
-                                    text: "+" + ClockEngineMod.formatStopwatchDuration(lapRow.modelData.splitMs)
-                                    reserveText: "+00:00.000"
-                                    font.pixelSize: Theme.fontSizeMedium
-                                    color: lapsCard.contentColor
-                                }
-
-                                NumericText {
-                                    id: totalText
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    isMonospace: false
-                                    text: ClockEngineMod.formatStopwatchDuration(lapRow.modelData.totalMs)
-                                    reserveText: "00:00.000"
-                                    font.pixelSize: Theme.fontSizeMedium
-                                    color: lapsCard.mutedColor
-                                }
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    height: 1
-                                    color: Theme.withAlpha(Theme.outlineVariant, 0.5)
-                                    visible: lapRow.index < root.lapCount - 1
-                                }
-                            }
+                        LapTime {
+                            width: parent.width * 0.38
+                            anchors.verticalCenter: parent.verticalCenter
+                            duration: lapRow.lap?.totalMs ?? 0
+                            color: lapsCard.mutedColor
                         }
                     }
                 }
