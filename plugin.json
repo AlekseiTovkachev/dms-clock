@@ -1,0 +1,44 @@
+{
+  "id": "dmsClock",
+  "name": "DMS Clock",
+  "description": "Android Clock-style time suite for DMS 2.x with Alarms, World Clock, Timers, Stopwatch, and Pomodoro",
+  "version": "0.1.0",
+  "author": "Aleksei Tovkachev",
+  "icon": "alarm",
+  "type": "composite",
+  "capabilities": [
+    "daemon",
+    "dash-tab",
+    "dash-card",
+    "dankbar-widget",
+    "ipc"
+  ],
+  "components": {
+    "daemon": "./ClockDaemon.qml",
+    "dash": "./ClockDashTab.qml",
+    "dashCard": "./ClockDashCard.qml",
+    "widget": "./ClockBarWidget.qml"
+  },
+  "settings": "./ClockSettings.qml",
+  "dash": {
+    "title": "Clock",
+    "icon": "alarm",
+    "card": {
+      "title": "Clock",
+      "icon": "alarm",
+      "w": 3,
+      "h": 2,
+      "minW": 2,
+      "minH": 1,
+      "maxW": 8,
+      "maxH": 6
+    }
+  },
+  "requires_dms": ">=2.0.0",
+  "license": "MIT",
+  "permissions": [
+    "settings_read",
+    "settings_write",
+    "process"
+  ]
+}
