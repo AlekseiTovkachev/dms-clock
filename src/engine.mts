@@ -1,4 +1,6 @@
 import type {
+  AlertSourceType,
+  AudioStreamState,
   ClockEngineOptions,
   ClockPersistedState,
   ClockSettings,
@@ -6,6 +8,7 @@ import type {
   EngineActionResult,
   EngineCommand,
   EngineEffect,
+  RingingAlert,
 } from "./types.mjs";
 import {
   getVisibleSubTabs,
@@ -17,6 +20,33 @@ import {
   createDefaultState,
   hydratePersistedState,
 } from "./state.mjs";
+import {
+  SILENT_AUDIO_STREAM,
+  areAudioStreamsEqual,
+  buildNotificationEffect,
+  collectExpiredAutoStopAlerts,
+  createRingingAlert,
+  findAlertBySource,
+  findAlertIndexById,
+  resolveAlertPolicy,
+  resolveAudioStream,
+} from "./alerts.mjs";
+import {
+  ONE_MINUTE_MS,
+  addTimerDurationItem,
+  addTimerPresetItem,
+  collectExpiredRunningTimers,
+  deleteTimerItem,
+  deleteTimerPresetItem,
+  findPresetById,
+  formatPresetDuration,
+  pauseAllTimerItems,
+  pauseTimerItem,
+  resetTimerItem,
+  resumeTimerItem,
+  startTimerItem,
+  updateTimerPresetItem,
+} from "./timers.mjs";
 import {
   addWorldClockCity,
   applyWorldClockOffsets,
@@ -33,6 +63,22 @@ import {
   startStopwatch,
   toggleStopwatch,
 } from "./stopwatch.mjs";
+
+export {
+  ONE_MINUTE_MS,
+  formatOvertimeDuration,
+  formatPresetDuration,
+  formatTimerDuration,
+  getTimerOvertimeMs,
+  getTimerProgress,
+  getTimerRemainingMs,
+  parseTimerDurationMs,
+} from "./timers.mjs";
+
+export {
+  resolveAlertPolicy,
+  resolveAudioStream,
+} from "./alerts.mjs";
 
 export {
   ALL_SUB_TABS,
@@ -109,17 +155,133 @@ export class ClockEngine {
   private _settings: ClockSettings;
   private _state: ClockPersistedState;
   private _nowMs: number;
+  private _idCounter: number;
+  private _dndActive: boolean;
+  private _lastAudioStream: AudioStreamState;
+  private _completedChimeIds: Record<string, boolean>;
   private _lastTimezoneBucket: number;
 
   constructor(options?: ClockEngineOptions) {
     const opts = options || {};
     this._nowMs = typeof opts.nowMs === "number" && isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+    this._idCounter = 0;
+    this._dndActive = false;
+    this._lastAudioStream = {
+      playing: SILENT_AUDIO_STREAM.playing,
+      mode: SILENT_AUDIO_STREAM.mode,
+      sound: SILENT_AUDIO_STREAM.sound,
+      alertId: SILENT_AUDIO_STREAM.alertId,
+    };
+    this._completedChimeIds = {};
     this._lastTimezoneBucket = getTimezoneRefreshBucket(this._nowMs);
     this._settings = normalizeSettings(opts.rawSettings);
     this._state =
       opts.rawState !== undefined
         ? hydratePersistedState(opts.rawState, this._settings)
         : createDefaultState(this._settings);
+  }
+
+  private _generateId(prefix: string): string {
+    this._idCounter += 1;
+    return prefix + "-" + String(this._nowMs) + "-" + String(this._idCounter);
+  }
+
+  private _syncAudioEffect(effects: EngineEffect[], forceEmit: boolean): void {
+    const next = resolveAudioStream(
+      this._state.activeAlerts,
+      this._dndActive,
+      this._completedChimeIds,
+    );
+    if (forceEmit || !areAudioStreamsEqual(this._lastAudioStream, next)) {
+      this._lastAudioStream = next;
+      effects.push({
+        type: "syncAudio",
+        playing: next.playing,
+        mode: next.mode,
+        sound: next.sound,
+        alertId: next.alertId,
+      });
+    }
+  }
+
+  private _enqueueAlert(
+    input: {
+      id?: string;
+      sourceType: AlertSourceType;
+      sourceId: string;
+      label: string;
+      startedAtMs?: number;
+    },
+    effects: EngineEffect[],
+    nowMs: number,
+  ): RingingAlert | null {
+    const existing = findAlertBySource(
+      this._state.activeAlerts,
+      input.sourceType,
+      input.sourceId,
+    );
+    if (existing) {
+      return existing;
+    }
+    const alertId =
+      typeof input.id === "string" && input.id.trim().length > 0
+        ? input.id.trim()
+        : this._generateId("alert");
+    const alert = createRingingAlert(
+      {
+        id: alertId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        label: input.label,
+        startedAtMs: input.startedAtMs,
+      },
+      this._settings,
+      nowMs,
+    );
+    this._state.activeAlerts.push(alert);
+    effects.push(buildNotificationEffect(alert, this._dndActive));
+    return alert;
+  }
+
+  private _dismissAlertById(
+    alertId: string,
+    effects: EngineEffect[],
+    resetSource: boolean,
+  ): RingingAlert | null {
+    const idx = findAlertIndexById(this._state.activeAlerts, alertId);
+    if (idx === -1) {
+      return null;
+    }
+    const removed = this._state.activeAlerts.splice(idx, 1)[0] || null;
+    if (!removed) {
+      return null;
+    }
+    delete this._completedChimeIds[removed.id];
+    effects.push({ type: "dismissNotification", alertId: removed.id });
+    if (resetSource) {
+      if (removed.sourceType === "timer") {
+        resetTimerItem(this._state.timers, removed.sourceId);
+      } else if (
+        removed.sourceType === "pomodoro" &&
+        this._state.pomodoro.status === "ringing"
+      ) {
+        this._state.pomodoro.status = "idle";
+      }
+    }
+    return removed;
+  }
+
+  private _dismissAlertBySource(
+    sourceType: AlertSourceType,
+    sourceId: string,
+    effects: EngineEffect[],
+  ): boolean {
+    const alert = findAlertBySource(this._state.activeAlerts, sourceType, sourceId);
+    if (!alert) {
+      return false;
+    }
+    this._dismissAlertById(alert.id, effects, false);
+    return true;
   }
 
   public getSnapshot(nowMs?: number): ClockSnapshot {
@@ -151,11 +313,113 @@ export class ClockEngine {
     const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
     this._nowMs = effectiveNow;
     this._lastTimezoneBucket = getTimezoneRefreshBucket(effectiveNow);
+    this._completedChimeIds = {};
+    this._lastAudioStream = {
+      playing: SILENT_AUDIO_STREAM.playing,
+      mode: SILENT_AUDIO_STREAM.mode,
+      sound: SILENT_AUDIO_STREAM.sound,
+      alertId: SILENT_AUDIO_STREAM.alertId,
+    };
     this._state = hydratePersistedState(rawState, this._settings);
+
     const effects: EngineEffect[] = [];
+    let mutated = false;
+
     const ianas = collectUniqueIanas(this._state.worldClocks);
     if (ianas.length > 0) {
       effects.push({ type: "refreshTimezones", ianas: ianas });
+    }
+
+    // 1. Auto-stop any persisted alerts whose safety timeout already elapsed while offline
+    const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
+    for (let i = 0; i < expiredAlerts.length; i++) {
+      const alert = expiredAlerts[i];
+      if (!alert) {
+        continue;
+      }
+      const idx = findAlertIndexById(this._state.activeAlerts, alert.id);
+      if (idx !== -1) {
+        this._state.activeAlerts.splice(idx, 1);
+      }
+      if (alert.sourceType === "timer") {
+        resetTimerItem(this._state.timers, alert.sourceId);
+      } else if (
+        alert.sourceType === "pomodoro" &&
+        this._state.pomodoro.status === "ringing"
+      ) {
+        this._state.pomodoro.status = "idle";
+      }
+      mutated = true;
+    }
+
+    // 2. Reconcile running timers that expired while DMS was stopped
+    const timerAutoStopMs = Math.max(1, this._settings.timerAutoStopMinutes) * ONE_MINUTE_MS;
+    const expiredTimers = collectExpiredRunningTimers(this._state.timers, effectiveNow);
+    for (let i = 0; i < expiredTimers.length; i++) {
+      const timer = expiredTimers[i];
+      if (!timer) {
+        continue;
+      }
+      mutated = true;
+      const startedAt = timer.expiredAtMs !== null ? timer.expiredAtMs : effectiveNow;
+      if (effectiveNow >= startedAt + timerAutoStopMs) {
+        resetTimerItem(this._state.timers, timer.id);
+      } else if (!findAlertBySource(this._state.activeAlerts, "timer", timer.id)) {
+        const alert = createRingingAlert(
+          {
+            id: this._generateId("alert"),
+            sourceType: "timer",
+            sourceId: timer.id,
+            label: timer.label || formatPresetDuration(timer.durationMs),
+            startedAtMs: startedAt,
+          },
+          this._settings,
+          effectiveNow,
+        );
+        this._state.activeAlerts.push(alert);
+      }
+    }
+
+    // 3. Reconcile orphaned ringing timers without an active alert
+    for (let i = 0; i < this._state.timers.length; i++) {
+      const timer = this._state.timers[i];
+      if (!timer || timer.status !== "ringing") {
+        continue;
+      }
+      if (findAlertBySource(this._state.activeAlerts, "timer", timer.id)) {
+        continue;
+      }
+      mutated = true;
+      const startedAt = timer.expiredAtMs !== null ? timer.expiredAtMs : effectiveNow;
+      if (effectiveNow >= startedAt + timerAutoStopMs) {
+        resetTimerItem(this._state.timers, timer.id);
+      } else {
+        const alert = createRingingAlert(
+          {
+            id: this._generateId("alert"),
+            sourceType: "timer",
+            sourceId: timer.id,
+            label: timer.label || formatPresetDuration(timer.durationMs),
+            startedAtMs: startedAt,
+          },
+          this._settings,
+          effectiveNow,
+        );
+        this._state.activeAlerts.push(alert);
+      }
+    }
+
+    // 4. Re-emit notifications and coordinated audio for surviving active alerts
+    for (let i = 0; i < this._state.activeAlerts.length; i++) {
+      const alert = this._state.activeAlerts[i];
+      if (alert) {
+        effects.push(buildNotificationEffect(alert, this._dndActive));
+      }
+    }
+    this._syncAudioEffect(effects, false);
+
+    if (mutated) {
+      effects.push({ type: "persistState", state: this.serializeState() });
     }
     return {
       snapshot: this.getSnapshot(effectiveNow),
@@ -193,8 +457,11 @@ export class ClockEngine {
     if (typeof nowMs === "number" && isFinite(nowMs)) {
       this._nowMs = nowMs;
     }
+    const effectiveNow = this._nowMs;
     const effects: EngineEffect[] = [];
-    const currentBucket = getTimezoneRefreshBucket(this._nowMs);
+    let mutated = false;
+
+    const currentBucket = getTimezoneRefreshBucket(effectiveNow);
     if (currentBucket !== this._lastTimezoneBucket) {
       this._lastTimezoneBucket = currentBucket;
       const ianas = collectUniqueIanas(this._state.worldClocks);
@@ -202,8 +469,46 @@ export class ClockEngine {
         effects.push({ type: "refreshTimezones", ianas: ianas });
       }
     }
+
+    const expiredTimers = collectExpiredRunningTimers(this._state.timers, effectiveNow);
+    for (let i = 0; i < expiredTimers.length; i++) {
+      const timer = expiredTimers[i];
+      if (!timer) {
+        continue;
+      }
+      mutated = true;
+      const startedAt = timer.expiredAtMs !== null ? timer.expiredAtMs : effectiveNow;
+      const label = timer.label || formatPresetDuration(timer.durationMs);
+      this._enqueueAlert(
+        {
+          sourceType: "timer",
+          sourceId: timer.id,
+          label: label,
+          startedAtMs: startedAt,
+        },
+        effects,
+        effectiveNow,
+      );
+    }
+
+    const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
+    for (let i = 0; i < expiredAlerts.length; i++) {
+      const alert = expiredAlerts[i];
+      if (!alert) {
+        continue;
+      }
+      this._dismissAlertById(alert.id, effects, true);
+      mutated = true;
+    }
+
+    this._syncAudioEffect(effects, false);
+
+    if (mutated) {
+      effects.push({ type: "persistState", state: this.serializeState() });
+    }
+
     return {
-      snapshot: this.getSnapshot(this._nowMs),
+      snapshot: this.getSnapshot(effectiveNow),
       effects: effects,
     };
   }
@@ -234,6 +539,212 @@ export class ClockEngine {
         effects.push({ type: "openTab", subTab: targetTab });
         break;
       }
+      // Timers (#3)
+      case "startTimer": {
+        const timerId =
+          typeof command.id === "string" && command.id.trim().length > 0
+            ? command.id.trim()
+            : this._generateId("timer");
+        const created = startTimerItem(
+          this._state.timers,
+          { id: timerId, durationMs: command.durationMs, label: command.label },
+          effectiveNow,
+        );
+        if (created) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "startTimerFromPreset": {
+        const preset = findPresetById(this._state.timerPresets, command.presetId);
+        if (preset) {
+          const timerId = this._generateId("timer");
+          const created = startTimerItem(
+            this._state.timers,
+            { id: timerId, durationMs: preset.durationMs, label: preset.label },
+            effectiveNow,
+          );
+          if (created) {
+            effects.push({ type: "persistState", state: this.serializeState() });
+          }
+        }
+        break;
+      }
+      case "pauseTimer": {
+        if (pauseTimerItem(this._state.timers, command.id, effectiveNow)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "resumeTimer": {
+        if (resumeTimerItem(this._state.timers, command.id, effectiveNow)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "addTimerMinute": {
+        const delta = command.deltaMs !== undefined ? command.deltaMs : ONE_MINUTE_MS;
+        const res = addTimerDurationItem(this._state.timers, command.id, delta, effectiveNow);
+        if (res.changed) {
+          if (res.wasRinging) {
+            this._dismissAlertBySource("timer", command.id, effects);
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "resetTimer": {
+        const res = resetTimerItem(this._state.timers, command.id);
+        if (res.changed) {
+          if (res.wasRinging) {
+            this._dismissAlertBySource("timer", command.id, effects);
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "deleteTimer": {
+        const res = deleteTimerItem(this._state.timers, command.id);
+        if (res.changed) {
+          if (res.wasRinging) {
+            this._dismissAlertBySource("timer", command.id, effects);
+            this._syncAudioEffect(effects, false);
+          }
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "pauseAllTimers": {
+        if (pauseAllTimerItems(this._state.timers, effectiveNow)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "addTimerPreset": {
+        const presetId =
+          typeof command.id === "string" && command.id.trim().length > 0
+            ? command.id.trim()
+            : this._generateId("preset");
+        const created = addTimerPresetItem(this._state.timerPresets, {
+          id: presetId,
+          label: command.label,
+          durationMs: command.durationMs,
+        });
+        if (created) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "updateTimerPreset": {
+        if (
+          updateTimerPresetItem(this._state.timerPresets, {
+            id: command.id,
+            label: command.label,
+            durationMs: command.durationMs,
+          })
+        ) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "deleteTimerPreset": {
+        if (deleteTimerPresetItem(this._state.timerPresets, command.id)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      // Shared Alert Engine (#3)
+      case "enqueueAlert": {
+        const beforeLen = this._state.activeAlerts.length;
+        this._enqueueAlert(
+          {
+            id: command.id,
+            sourceType: command.sourceType,
+            sourceId: command.sourceId,
+            label: command.label,
+            startedAtMs: command.startedAtMs,
+          },
+          effects,
+          effectiveNow,
+        );
+        if (this._state.activeAlerts.length !== beforeLen) {
+          this._syncAudioEffect(effects, false);
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "dismissAlert": {
+        if (this._dismissAlertById(command.alertId, effects, true)) {
+          this._syncAudioEffect(effects, false);
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "dismissAllAlerts": {
+        if (this._state.activeAlerts.length > 0) {
+          const ids: string[] = [];
+          for (let i = 0; i < this._state.activeAlerts.length; i++) {
+            const alert = this._state.activeAlerts[i];
+            if (alert) {
+              ids.push(alert.id);
+            }
+          }
+          for (let i = 0; i < ids.length; i++) {
+            const id = ids[i];
+            if (id) {
+              this._dismissAlertById(id, effects, true);
+            }
+          }
+          this._syncAudioEffect(effects, false);
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "handleAlertAction": {
+        const idx = findAlertIndexById(this._state.activeAlerts, command.alertId);
+        if (idx !== -1) {
+          const alert = this._state.activeAlerts[idx];
+          if (alert) {
+            if (command.action === "addMinute" && alert.sourceType === "timer") {
+              addTimerDurationItem(this._state.timers, alert.sourceId, ONE_MINUTE_MS, effectiveNow);
+              this._dismissAlertById(alert.id, effects, false);
+            } else if (command.action === "snooze" && alert.sourceType === "alarm") {
+              const snoozeUntil = effectiveNow + this._settings.snoozeDurationMinutes * ONE_MINUTE_MS;
+              for (let i = 0; i < this._state.alarms.length; i++) {
+                const alarm = this._state.alarms[i];
+                if (alarm && alarm.id === alert.sourceId) {
+                  alarm.snoozeUntilMs = snoozeUntil;
+                  break;
+                }
+              }
+              this._dismissAlertById(alert.id, effects, false);
+            } else {
+              this._dismissAlertById(alert.id, effects, true);
+            }
+            this._syncAudioEffect(effects, false);
+            effects.push({ type: "persistState", state: this.serializeState() });
+          }
+        }
+        break;
+      }
+      case "alertChimeFinished": {
+        if (findAlertIndexById(this._state.activeAlerts, command.alertId) !== -1) {
+          this._completedChimeIds[command.alertId] = true;
+          this._syncAudioEffect(effects, false);
+        }
+        break;
+      }
+      case "setDndState": {
+        const nextDnd = command.enabled === true;
+        if (nextDnd !== this._dndActive) {
+          this._dndActive = nextDnd;
+          this._syncAudioEffect(effects, false);
+        }
+        break;
+      }
+      // World Clock (#5)
       case "addWorldClock": {
         if (addWorldClockCity(this._state.worldClocks, command.catalogId, command.city)) {
           effects.push({ type: "persistState", state: this.serializeState() });
@@ -262,6 +773,7 @@ export class ClockEngine {
         }
         break;
       }
+      // Stopwatch (#4)
       case "stopwatchStart": {
         const res = startStopwatch(this._state.stopwatch, effectiveNow);
         if (res.changed) {

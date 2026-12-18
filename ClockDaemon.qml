@@ -19,17 +19,35 @@ QtObject {
     property var snapshot: null
     property int stateRevision: 0
 
+    // Coordinated single audio stream state
+    property bool _audioPlaying: false
+    property string _audioMode: "silent"
+    property string _audioSound: ""
+    property string _audioAlertId: ""
+    property bool _audioUsingFallbackPlayer: false
+    property bool _audioUsingFallbackSound: false
+    property int _audioPlaybackGen: 0
+    property var _activeAudioProcess: null
+
+    // Active interactive notification processes keyed by alertId
+    property var _activeNotifications: ({})
+
+    readonly property string _defaultSoundPath: "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
+
     readonly property var clockState: snapshot ? snapshot.state : null
     readonly property var stopwatch: clockState ? clockState.stopwatch : null
     readonly property bool stopwatchRunning: stopwatch ? stopwatch.running === true : false
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
+    readonly property var timers: clockState ? (clockState.timers || []) : []
+    readonly property var timerPresets: clockState ? (clockState.timerPresets || []) : []
     readonly property var worldClocks: clockState ? clockState.worldClocks : []
     readonly property var ringingAlerts: snapshot ? snapshot.ringingAlerts : []
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot ? snapshot.hasActiveWork : false
     readonly property bool barVisible: snapshot ? snapshot.barVisible : false
+    readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
     property string localTimezoneAbbr: ""
     property bool _timezoneRefreshBusy: false
     property var _pendingTimezoneIanas: null
@@ -55,7 +73,11 @@ QtObject {
             nowMs: now,
             rawSettings: root.pluginData
         });
-        snapshot = _engine.getSnapshot(now);
+        const dndInit = _engine.dispatch({
+            type: "setDndState",
+            enabled: SessionData.doNotDisturb === true
+        }, now);
+        snapshot = dndInit.snapshot;
         stateRevision += 1;
         return _engine;
     }
@@ -79,12 +101,187 @@ QtObject {
         _commitResult(result);
     }
 
+    function _syncDndState() {
+        if (!_engine)
+            return;
+        const result = _engine.dispatch({
+            type: "setDndState",
+            enabled: SessionData.doNotDisturb === true
+        }, Date.now());
+        _commitResult(result);
+    }
+
     function _commitResult(result) {
         if (!result)
             return;
         snapshot = result.snapshot;
         stateRevision += 1;
         _applyEffects(result.effects);
+    }
+
+    function _stopAudioImmediate() {
+        _audioPlaybackGen += 1;
+        _audioPlaying = false;
+        _audioMode = "silent";
+        _audioSound = "";
+        _audioAlertId = "";
+        _audioUsingFallbackPlayer = false;
+        _audioUsingFallbackSound = false;
+        _audioLoopTimer.stop();
+        if (_activeAudioProcess) {
+            const proc = _activeAudioProcess;
+            _activeAudioProcess = null;
+            proc.running = false;
+        }
+    }
+
+    function _launchAudioPlayback() {
+        if (!_audioPlaying || !_audioSound)
+            return;
+        if (_activeAudioProcess) {
+            const prev = _activeAudioProcess;
+            _activeAudioProcess = null;
+            prev.running = false;
+        }
+        const soundPath = _audioUsingFallbackSound ? _defaultSoundPath : _audioSound;
+        const player = _audioUsingFallbackPlayer ? "paplay" : "pw-play";
+        _audioPlaybackGen += 1;
+        const proc = _audioProcessComponent.createObject(root, {
+            playbackGen: _audioPlaybackGen,
+            command: [player, soundPath]
+        });
+        if (!proc)
+            return;
+        _activeAudioProcess = proc;
+        proc.running = true;
+    }
+
+    function _handleSyncAudio(effect) {
+        if (!effect.playing || effect.mode === "silent" || !effect.sound) {
+            _stopAudioImmediate();
+            return;
+        }
+        _audioLoopTimer.stop();
+        _audioPlaying = true;
+        _audioMode = effect.mode;
+        _audioSound = effect.sound;
+        _audioAlertId = effect.alertId || "";
+        _audioUsingFallbackPlayer = false;
+        _audioUsingFallbackSound = false;
+        _launchAudioPlayback();
+    }
+
+    function _resolveNotificationIcon(alertId) {
+        for (let i = 0; i < ringingAlerts.length; i++) {
+            const alert = ringingAlerts[i];
+            if (alert && alert.id === alertId) {
+                if (alert.sourceType === "alarm")
+                    return "alarm";
+                if (alert.sourceType === "pomodoro")
+                    return "appointment-soon";
+                return "chronometer";
+            }
+        }
+        return "alarm";
+    }
+
+    function _dismissSystemNotification(alertId, notifId) {
+        if (!notifId || notifId <= 0)
+            return;
+        // Prefer dismissing directly via NotificationService so popups clear cleanly without flicker
+        if (NotificationService && NotificationService.allWrappers) {
+            const wrappers = NotificationService.allWrappers;
+            for (let i = 0; i < wrappers.length; i++) {
+                const wrapper = wrappers[i];
+                if (wrapper && wrapper.notification && wrapper.notification.id === notifId) {
+                    NotificationService.dismissNotification(wrapper);
+                    return;
+                }
+            }
+        }
+        // Fallback: replace with 1ms transient notification via dms notify
+        const dmsBin = Proc.dmsBin || "dms";
+        Proc.runCommand(
+            "dmsClockDismissNotif-" + alertId,
+            [dmsBin, "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""],
+            null,
+            0,
+            5000
+        );
+    }
+
+    function _handleShowNotification(effect) {
+        const alertId = effect.alertId;
+        if (!alertId)
+            return;
+
+        // Clean up any prior notification process for the same alertId
+        if (_activeNotifications[alertId]) {
+            _handleDismissNotification(alertId);
+        }
+
+        const dmsBin = Proc.dmsBin || "dms";
+        const cmd = [
+            dmsBin,
+            "notify",
+            "-a", "DMS Clock",
+            "-i", _resolveNotificationIcon(alertId),
+            "-u", effect.urgency || "normal",
+            "-t", "0",
+            "-p"
+        ];
+        const actions = Array.isArray(effect.actions) ? effect.actions : [];
+        for (let i = 0; i < actions.length; i++) {
+            const act = actions[i];
+            if (act && act.id && act.label) {
+                cmd.push("-A", act.id + "=" + act.label);
+            }
+        }
+        cmd.push("--", effect.title || "DMS Clock", effect.body || "");
+
+        const proc = _notifyProcessComponent.createObject(root, {
+            alertId: alertId,
+            command: cmd
+        });
+        if (!proc)
+            return;
+
+        _activeNotifications[alertId] = {
+            process: proc,
+            notifId: 0,
+            dismissed: false
+        };
+        proc.running = true;
+    }
+
+    function _handleDismissNotification(alertId) {
+        const entry = _activeNotifications[alertId];
+        if (!entry)
+            return;
+        entry.dismissed = true;
+        delete _activeNotifications[alertId];
+        if (entry.process) {
+            entry.process.running = false;
+        }
+        if (entry.notifId > 0) {
+            _dismissSystemNotification(alertId, entry.notifId);
+        }
+    }
+
+    function _cleanupAllNotifications() {
+        const keys = Object.keys(_activeNotifications);
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const entry = _activeNotifications[key];
+            if (entry) {
+                entry.dismissed = true;
+                if (entry.process) {
+                    entry.process.running = false;
+                    entry.process.destroy();
+                }
+            }
+        }
+        _activeNotifications = {};
     }
 
     function _applyEffects(effects) {
@@ -99,6 +296,15 @@ QtObject {
                 if (root.pluginService && root.pluginId) {
                     root.pluginService.savePluginState(root.pluginId, "clockState", effect.state);
                 }
+                break;
+            case "syncAudio":
+                _handleSyncAudio(effect);
+                break;
+            case "showNotification":
+                _handleShowNotification(effect);
+                break;
+            case "dismissNotification":
+                _handleDismissNotification(effect.alertId);
                 break;
             case "openTab": {
                 const service = root.popoutService || PopoutService;
@@ -129,11 +335,8 @@ QtObject {
                     }
                 }
                 break;
-            case "syncAudio":
-            case "showNotification":
-            case "dismissNotification":
             case "setDnd":
-                // Handled by feature slices (#3-#7)
+                // Handled by feature slice #7
                 break;
             }
         }
@@ -160,6 +363,122 @@ QtObject {
         return dispatch(cmd);
     }
 
+    // Timer commands (#3)
+    function startTimer(durationMs, label) {
+        return dispatch({
+            type: "startTimer",
+            durationMs: durationMs,
+            label: label || ""
+        });
+    }
+
+    function startTimerFromPreset(presetId) {
+        return dispatch({
+            type: "startTimerFromPreset",
+            presetId: presetId
+        });
+    }
+
+    function pauseTimer(id) {
+        return dispatch({ type: "pauseTimer", id: id });
+    }
+
+    function resumeTimer(id) {
+        return dispatch({ type: "resumeTimer", id: id });
+    }
+
+    function addTimerMinute(id, deltaMs) {
+        const cmd = { type: "addTimerMinute", id: id };
+        if (deltaMs !== undefined)
+            cmd.deltaMs = deltaMs;
+        return dispatch(cmd);
+    }
+
+    function resetTimer(id) {
+        return dispatch({ type: "resetTimer", id: id });
+    }
+
+    function deleteTimer(id) {
+        return dispatch({ type: "deleteTimer", id: id });
+    }
+
+    function pauseAllTimers() {
+        return dispatch({ type: "pauseAllTimers" });
+    }
+
+    function addTimerPreset(label, durationMs) {
+        return dispatch({
+            type: "addTimerPreset",
+            label: label || "",
+            durationMs: durationMs
+        });
+    }
+
+    function updateTimerPreset(id, label, durationMs) {
+        const cmd = { type: "updateTimerPreset", id: id };
+        if (label !== undefined)
+            cmd.label = label;
+        if (durationMs !== undefined)
+            cmd.durationMs = durationMs;
+        return dispatch(cmd);
+    }
+
+    function deleteTimerPreset(id) {
+        return dispatch({ type: "deleteTimerPreset", id: id });
+    }
+
+    // Shared Alert Engine commands (#3)
+    function dismissAlert(alertId) {
+        return dispatch({ type: "dismissAlert", alertId: alertId });
+    }
+
+    function dismissAllAlerts() {
+        return dispatch({ type: "dismissAllAlerts" });
+    }
+
+    function handleAlertAction(alertId, action) {
+        return dispatch({
+            type: "handleAlertAction",
+            alertId: alertId,
+            action: action
+        });
+    }
+
+    // Pure formatting & projection helpers from compiled ClockEngine module
+    function parseTimerDurationMs(spec) {
+        return ClockEngineMod.parseTimerDurationMs(spec);
+    }
+
+    function formatTimerDuration(ms, forceHours) {
+        return ClockEngineMod.formatTimerDuration(ms, forceHours);
+    }
+
+    function formatOvertimeDuration(ms) {
+        return ClockEngineMod.formatOvertimeDuration(ms);
+    }
+
+    function formatPresetDuration(ms) {
+        return ClockEngineMod.formatPresetDuration(ms);
+    }
+
+    function getTimerRemainingMs(timer, now) {
+        return ClockEngineMod.getTimerRemainingMs(timer, now !== undefined ? now : root.nowMs);
+    }
+
+    function getTimerOvertimeMs(timer, now) {
+        const overtimeEnabled = settings ? settings.timerOvertimeEnabled !== false : true;
+        return ClockEngineMod.getTimerOvertimeMs(
+            timer,
+            now !== undefined ? now : root.nowMs,
+            overtimeEnabled
+        );
+    }
+
+    function getTimerProgress(timer, now) {
+        return ClockEngineMod.getTimerProgress(timer, now !== undefined ? now : root.nowMs);
+    }
+
+    // World Clock commands (#5)
     function addWorldClock(catalogId) {
         return dispatch({
             type: "addWorldClock",
@@ -257,6 +576,7 @@ QtObject {
         }
     }
 
+    // Stopwatch commands (#4)
     function stopwatchStart() {
         return dispatch({ type: "stopwatchStart" });
     }
@@ -324,6 +644,11 @@ QtObject {
         _syncSettings();
     }
 
+    Component.onDestruction: {
+        _stopAudioImmediate();
+        _cleanupAllNotifications();
+    }
+
     readonly property Connections _pluginServiceConnections: Connections {
         target: root.pluginService
         enabled: root.pluginService !== null
@@ -335,8 +660,116 @@ QtObject {
         }
     }
 
+    readonly property Connections _sessionDataConnections: Connections {
+        target: SessionData
+
+        function onDoNotDisturbChanged() {
+            root._syncDndState();
+        }
+    }
+
+    readonly property Component _audioProcessComponent: Component {
+        Process {
+            id: audioProc
+            property int playbackGen: 0
+            running: false
+
+            onExited: (exitCode, exitStatus) => {
+                if (root._activeAudioProcess === audioProc) {
+                    root._activeAudioProcess = null;
+                }
+                const isCurrent = audioProc.playbackGen === root._audioPlaybackGen;
+                audioProc.destroy();
+
+                if (!isCurrent || !root._audioPlaying)
+                    return;
+
+                if (exitCode !== 0) {
+                    // Fallback 1: pw-play -> paplay
+                    if (!root._audioUsingFallbackPlayer) {
+                        root._audioUsingFallbackPlayer = true;
+                        root._launchAudioPlayback();
+                        return;
+                    }
+                    // Fallback 2: custom sound failed -> default freedesktop alarm sound
+                    if (!root._audioUsingFallbackSound && root._audioSound !== root._defaultSoundPath) {
+                        root._audioUsingFallbackPlayer = false;
+                        root._audioUsingFallbackSound = true;
+                        root._launchAudioPlayback();
+                        return;
+                    }
+                    // Give up cleanly without busy-looping
+                    const failedAlertId = root._audioAlertId;
+                    const failedMode = root._audioMode;
+                    root._audioPlaying = false;
+                    if (failedMode === "chime" && failedAlertId) {
+                        root.dispatch({ type: "alertChimeFinished", alertId: failedAlertId });
+                    }
+                    return;
+                }
+
+                if (root._audioMode === "loop") {
+                    root._audioLoopTimer.restart();
+                } else if (root._audioMode === "chime") {
+                    const finishedAlertId = root._audioAlertId;
+                    root._audioPlaying = false;
+                    if (finishedAlertId) {
+                        root.dispatch({ type: "alertChimeFinished", alertId: finishedAlertId });
+                    }
+                }
+            }
+        }
+    }
+
+    readonly property Timer _audioLoopTimer: Timer {
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (root._audioPlaying && root._audioMode === "loop") {
+                root._launchAudioPlayback();
+            }
+        }
+    }
+
+    readonly property Component _notifyProcessComponent: Component {
+        Process {
+            id: notifyProc
+            property string alertId: ""
+            running: false
+
+            stdout: SplitParser {
+                splitMarker: "\n"
+                onRead: data => {
+                    const line = (data || "").trim();
+                    if (!line)
+                        return;
+                    const entry = root._activeNotifications[notifyProc.alertId];
+                    if (!entry || entry.dismissed)
+                        return;
+                    if (/^\d+$/.test(line) && entry.notifId === 0) {
+                        entry.notifId = parseInt(line, 10);
+                        return;
+                    }
+                    if (line === "dismiss" || line === "addMinute" || line === "snooze") {
+                        entry.dismissed = true;
+                        delete root._activeNotifications[notifyProc.alertId];
+                        root.handleAlertAction(notifyProc.alertId, line);
+                    }
+                }
+            }
+
+            onExited: (exitCode, exitStatus) => {
+                const entry = root._activeNotifications[notifyProc.alertId];
+                if (entry && entry.process === notifyProc) {
+                    delete root._activeNotifications[notifyProc.alertId];
+                }
+                notifyProc.destroy();
+            }
+        }
+    }
+
     readonly property Timer _engineTickTimer: Timer {
-        interval: 1000
+        interval: root.hasActiveWork ? 250 : 1000
         repeat: true
         running: true
         onTriggered: {

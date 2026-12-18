@@ -212,6 +212,26 @@ export type EngineEffect =
       details?: string;
     };
 
+export type AlertActionId = "dismiss" | "addMinute" | "snooze";
+
+export interface AudioStreamState {
+  playing: boolean;
+  mode: RingMode;
+  sound: string;
+  alertId: string | null;
+}
+
+export interface ResolvedAlertPolicy {
+  ringMode: RingMode;
+  effectiveAudioMode: RingMode;
+  soundPath: string;
+  urgency: NotificationUrgency;
+  effectiveUrgency: NotificationUrgency;
+  bypassDnd: boolean;
+  interactiveActions: boolean;
+  autoStopMs: number;
+}
+
 export interface AddWorldClockInput {
   id?: string;
   city: string;
@@ -224,10 +244,38 @@ export interface AddWorldClockInput {
 export type EngineCommand =
   | { type: "setActiveSubTab"; subTab: SubTabId }
   | { type: "openTab"; subTab?: SubTabId }
+  // Timers (#3)
+  | { type: "startTimer"; durationMs: number; label?: string; id?: string }
+  | { type: "startTimerFromPreset"; presetId: string }
+  | { type: "pauseTimer"; id: string }
+  | { type: "resumeTimer"; id: string }
+  | { type: "addTimerMinute"; id: string; deltaMs?: number }
+  | { type: "resetTimer"; id: string }
+  | { type: "deleteTimer"; id: string }
+  | { type: "pauseAllTimers" }
+  | { type: "addTimerPreset"; label?: string; durationMs: number; id?: string }
+  | { type: "updateTimerPreset"; id: string; label?: string; durationMs?: number }
+  | { type: "deleteTimerPreset"; id: string }
+  // Shared Alert Engine (#3, reused by #6 & #7)
+  | {
+      type: "enqueueAlert";
+      sourceType: AlertSourceType;
+      sourceId: string;
+      label: string;
+      startedAtMs?: number;
+      id?: string;
+    }
+  | { type: "dismissAlert"; alertId: string }
+  | { type: "dismissAllAlerts" }
+  | { type: "handleAlertAction"; alertId: string; action: AlertActionId }
+  | { type: "alertChimeFinished"; alertId: string }
+  | { type: "setDndState"; enabled: boolean }
+  // World Clock (#5)
   | { type: "addWorldClock"; catalogId?: string; city?: AddWorldClockInput }
   | { type: "removeWorldClock"; id: string }
   | { type: "reorderWorldClock"; fromIndex: number; toIndex: number }
   | { type: "applyTimezoneOffsets"; offsets: Record<string, ResolvedTimezoneInfo> }
+  // Stopwatch (#4)
   | { type: "stopwatchStart" }
   | { type: "stopwatchPause" }
   | { type: "stopwatchToggle" }
