@@ -96,7 +96,7 @@ Item {
             minute: editorMinute,
             label: editorLabelField.text,
             weekdays: editorWeekdays,
-            enabled: true
+            enabled: editingAlarmId ? undefined : true
         });
         closeEditor();
     }

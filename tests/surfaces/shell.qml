@@ -117,7 +117,7 @@ ShellRoot {
                     alarms.editorMinute = 26
                     alarms.saveEditor()
                     check(daemon.alarms.length === 1 && daemon.alarms[0].minute === 26 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saving lost the alarm draft")
-                    daemon.toggleAlarm(daemon.alarms[0].id, false)
+                    check(!daemon.alarms[0].enabled, "Editing enabled a disabled alarm")
                     check(card.kind === "timer" && bar.effectiveVisible, "Running timer missing")
                     check(daemon.activeSubTab !== "timer", "Expected a different initial tab")
                     click(card)
@@ -371,7 +371,7 @@ ShellRoot {
                     click(findButton(tab, "Save"))
                     break
                 case 48:
-                    check(daemon.alarms.length === 1 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].enabled && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
                     check(!findItem(tab, item => item.iconName === "edit") && !findItem(tab, item => item.iconName === "delete"), "Alarm list should hide edit/delete icons")
                     daemon.saveAlarm({ hour: 9, minute: 30, label: "Standup", weekdays: [1, 2, 3, 4, 5], enabled: false })
                     checkBottomGap()

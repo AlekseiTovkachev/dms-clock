@@ -400,29 +400,29 @@ export function computeSurfaceProjection(
   }
 
   // Tier 5: Snoozed alarm (actively counting down to re-ring)
-  const upcoming = getNextUpcomingAlarm(state.alarms, now);
-  if (upcoming?.isSnoozed) {
-    const target = new Date(upcoming.nextRingMs);
+  const snoozed = getNextUpcomingAlarm(state.alarms.filter(a => a.snoozeUntilMs !== null), now);
+  if (snoozed?.isSnoozed) {
+    const target = new Date(snoozed.nextRingMs);
     const time = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
-    const preview = formatNextRingPreview(upcoming.alarm, now, use24Hour);
+    const preview = formatNextRingPreview(snoozed.alarm, now, use24Hour);
     return finish({
       kind: "alarm",
       targetSubTab: "alarm",
       icon: "snooze",
-      title: upcoming.alarm.label.trim() || "Snoozed Alarm",
+      title: snoozed.alarm.label.trim() || "Snoozed Alarm",
       subtitle: preview ? preview.summary : time,
       primaryText: time,
       compactText: time,
       isActive: true,
-      alarmId: upcoming.alarm.id,
+      alarmId: snoozed.alarm.id,
       alarmIsSnoozed: true,
-      nextRingMs: upcoming.nextRingMs,
+      nextRingMs: snoozed.nextRingMs,
       primaryAction: {
         label: "Cancel Snooze",
         icon: "alarm_off",
-        command: { type: "cancelAlarmSnooze", id: upcoming.alarm.id },
+        command: { type: "cancelAlarmSnooze", id: snoozed.alarm.id },
       },
-    }, `alarm:${upcoming.alarm.id}`);
+    }, `alarm:${snoozed.alarm.id}`);
   }
 
   // Tier 6: Paused work (shortest paused timer > paused Pomodoro > paused Stopwatch)
@@ -492,6 +492,7 @@ export function computeSurfaceProjection(
   }
 
   // Tier 7: Next upcoming scheduled alarm
+  const upcoming = getNextUpcomingAlarm(state.alarms, now);
   if (upcoming) {
     const target = new Date(upcoming.nextRingMs);
     const time = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
