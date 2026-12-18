@@ -1,143 +1,74 @@
+const pad = (value, width) => String(value).padStart(width, "0");
 export function getStopwatchElapsedMs(stopwatch, nowMs) {
-    if (!stopwatch) {
+    if (!stopwatch)
         return 0;
-    }
-    const accumulated = typeof stopwatch.accumulatedMs === "number" && isFinite(stopwatch.accumulatedMs)
-        ? Math.max(0, stopwatch.accumulatedMs)
-        : 0;
-    if (!stopwatch.running || stopwatch.startedAtMs === null || !isFinite(stopwatch.startedAtMs)) {
-        return accumulated;
-    }
-    const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : stopwatch.startedAtMs;
-    const delta = Math.max(0, effectiveNow - stopwatch.startedAtMs);
-    return accumulated + delta;
+    const acc = typeof stopwatch.accumulatedMs === "number" && isFinite(stopwatch.accumulatedMs) ? Math.max(0, stopwatch.accumulatedMs) : 0;
+    if (!stopwatch.running || stopwatch.startedAtMs === null || !isFinite(stopwatch.startedAtMs))
+        return acc;
+    const now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : stopwatch.startedAtMs;
+    return acc + Math.max(0, now - stopwatch.startedAtMs);
 }
 export function getCurrentLapSplitMs(stopwatch, nowMs) {
-    if (!stopwatch) {
+    var _a, _b;
+    if (!stopwatch)
         return 0;
-    }
-    const totalMs = getStopwatchElapsedMs(stopwatch, nowMs);
-    const previousLap = stopwatch.laps.length > 0 ? stopwatch.laps[stopwatch.laps.length - 1] : undefined;
-    const previousTotalMs = previousLap ? previousLap.totalMs : 0;
-    return Math.max(0, totalMs - previousTotalMs);
+    const prevTotal = (_b = (_a = stopwatch.laps[stopwatch.laps.length - 1]) === null || _a === void 0 ? void 0 : _a.totalMs) !== null && _b !== void 0 ? _b : 0;
+    return Math.max(0, getStopwatchElapsedMs(stopwatch, nowMs) - prevTotal);
 }
 export function recordStopwatchLap(state, nowMs) {
-    if (!state.running) {
-        return { state: state, changed: false };
-    }
+    var _a, _b;
+    if (!state.running)
+        return { state, changed: false };
     const totalMs = getStopwatchElapsedMs(state, nowMs);
-    const previousLap = state.laps.length > 0 ? state.laps[state.laps.length - 1] : undefined;
-    const previousTotalMs = previousLap ? previousLap.totalMs : 0;
-    const splitMs = Math.max(0, totalMs - previousTotalMs);
-    const nextLap = {
-        index: state.laps.length + 1,
-        splitMs: splitMs,
-        totalMs: totalMs,
-    };
-    const nextLaps = state.laps.slice();
-    nextLaps.push(nextLap);
-    return {
-        state: {
-            running: state.running,
-            startedAtMs: state.startedAtMs,
-            accumulatedMs: state.accumulatedMs,
-            laps: nextLaps,
-        },
-        changed: true,
-    };
+    const prevTotal = (_b = (_a = state.laps[state.laps.length - 1]) === null || _a === void 0 ? void 0 : _a.totalMs) !== null && _b !== void 0 ? _b : 0;
+    const lap = { index: state.laps.length + 1, splitMs: Math.max(0, totalMs - prevTotal), totalMs };
+    return { state: Object.assign(Object.assign({}, state), { laps: [...state.laps, lap] }), changed: true };
 }
 export function startStopwatch(state, nowMs) {
-    if (state.running) {
-        return { state: state, changed: false };
-    }
+    if (state.running)
+        return { state, changed: false };
     return {
-        state: {
-            running: true,
-            startedAtMs: nowMs,
-            accumulatedMs: Math.max(0, state.accumulatedMs),
-            laps: state.laps.slice(),
-        },
+        state: { running: true, startedAtMs: nowMs, accumulatedMs: Math.max(0, state.accumulatedMs), laps: state.laps.slice() },
         changed: true,
     };
 }
 export function pauseStopwatch(state, nowMs) {
-    if (!state.running) {
-        return { state: state, changed: false };
-    }
-    const elapsedMs = getStopwatchElapsedMs(state, nowMs);
+    if (!state.running)
+        return { state, changed: false };
     return {
-        state: {
-            running: false,
-            startedAtMs: null,
-            accumulatedMs: elapsedMs,
-            laps: state.laps.slice(),
-        },
+        state: { running: false, startedAtMs: null, accumulatedMs: getStopwatchElapsedMs(state, nowMs), laps: state.laps.slice() },
         changed: true,
     };
 }
-export function toggleStopwatch(state, nowMs) {
-    if (state.running) {
-        return pauseStopwatch(state, nowMs);
+export const toggleStopwatch = (state, nowMs) => state.running ? pauseStopwatch(state, nowMs) : startStopwatch(state, nowMs);
+export function resetStopwatch(state) {
+    if (!state.running && state.startedAtMs === null && state.accumulatedMs === 0 && state.laps.length === 0) {
+        return { state, changed: false };
     }
-    return startStopwatch(state, nowMs);
-}
-function pad(value, width) {
-    return String(value).padStart(width, "0");
+    return { state: { running: false, startedAtMs: null, accumulatedMs: 0, laps: [] }, changed: true };
 }
 export function formatStopwatchDuration(ms, options) {
-    const safeMs = typeof ms === "number" && isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
-    const precision = options && options.precision ? options.precision : "ms";
-    const totalSeconds = Math.floor(safeMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-    const base = (hours > 0 ? pad(hours, 2) + ":" : "") + pad(minutes, 2) + ":" + pad(seconds, 2);
-    if (precision === "seconds") {
+    var _a;
+    const safe = typeof ms === "number" && isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
+    const precision = (_a = options === null || options === void 0 ? void 0 : options.precision) !== null && _a !== void 0 ? _a : "ms";
+    const totalSec = Math.floor(safe / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const base = `${h > 0 ? pad(h, 2) + ":" : ""}${pad(m, 2)}:${pad(s, 2)}`;
+    if (precision === "seconds")
         return base;
-    }
-    if (precision === "centis") {
-        const centis = Math.floor((safeMs % 1000) / 10);
-        return base + "." + pad(centis, 2);
-    }
-    const millis = safeMs % 1000;
-    return base + "." + pad(millis, 3);
+    if (precision === "centis")
+        return `${base}.${pad(Math.floor((safe % 1000) / 10), 2)}`;
+    return `${base}.${pad(safe % 1000, 3)}`;
 }
 export function formatStopwatchLapsForClipboard(laps) {
-    if (!Array.isArray(laps) || laps.length === 0) {
+    if (!Array.isArray(laps) || laps.length === 0)
         return "";
-    }
-    const lines = [];
-    for (let i = 0; i < laps.length; i++) {
-        const lap = laps[i];
-        if (!lap) {
-            continue;
-        }
-        const lapNum = typeof lap.index === "number" && isFinite(lap.index) && lap.index > 0
-            ? Math.floor(lap.index)
-            : i + 1;
-        lines.push("Lap " +
-            String(lapNum) +
-            " | Split " +
-            formatStopwatchDuration(lap.splitMs) +
-            " | Total " +
-            formatStopwatchDuration(lap.totalMs));
-    }
-    return lines.join("\n");
-}
-export function resetStopwatch(state) {
-    if (!state.running &&
-        state.startedAtMs === null &&
-        state.accumulatedMs === 0 &&
-        state.laps.length === 0) {
-        return { state: state, changed: false };
-    }
-    return {
-        state: {
-            running: false,
-            startedAtMs: null,
-            accumulatedMs: 0,
-            laps: [],
-        },
-        changed: true,
-    };
+    return laps
+        .map((lap, i) => {
+        const n = typeof lap.index === "number" && isFinite(lap.index) && lap.index > 0 ? Math.floor(lap.index) : i + 1;
+        return `Lap ${n} | Split ${formatStopwatchDuration(lap.splitMs)} | Total ${formatStopwatchDuration(lap.totalMs)}`;
+    })
+        .join("\n");
 }

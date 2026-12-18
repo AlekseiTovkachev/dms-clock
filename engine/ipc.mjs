@@ -1,192 +1,82 @@
 import { selectPrimaryAlert } from "./alerts.mjs";
 import { formatOvertimeDuration, formatTimerDuration, getTimerOvertimeMs, getTimerProgress, getTimerRemainingMs, parseTimerDurationMs, } from "./timers.mjs";
-import { formatStopwatchDuration, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
+import { formatStopwatchDuration, getCurrentLapSplitMs, getStopwatchElapsedMs } from "./stopwatch.mjs";
 import { getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
-import { formatAlarmTime, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm, } from "./alarms.mjs";
-import { computeWorldClockDisplay, getLocalOffsetMinutes, resolveUse24HourClock, } from "./worldClock.mjs";
+import { formatAlarmTime, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm } from "./alarms.mjs";
+import { computeWorldClockDisplay, getLocalOffsetMinutes, resolveUse24HourClock } from "./worldClock.mjs";
 const MAX_IPC_TIMER_DURATION_MS = (99 * 3600 + 59 * 60 + 59) * 1000;
 export const IPC_COMMANDS = [
-    "openTab",
-    "timerStart",
-    "timerPauseAll",
-    "stopwatchToggle",
-    "stopwatchLap",
-    "stopwatchReset",
-    "pomodoroToggle",
-    "pomodoroSkip",
-    "snooze",
-    "dismiss",
-    "dismissAll",
-    "status",
+    "openTab", "timerStart", "timerPauseAll", "stopwatchToggle", "stopwatchLap",
+    "stopwatchReset", "pomodoroToggle", "pomodoroSkip", "snooze", "dismiss", "dismissAll", "status",
 ];
-export function parseIpcSubTab(raw) {
-    if (typeof raw !== "string") {
-        return null;
-    }
-    const normalized = raw.trim().toLowerCase();
-    if (normalized === "alarm") {
-        return "alarm";
-    }
-    if (normalized === "world" || normalized === "worldclock") {
-        return "worldClock";
-    }
-    if (normalized === "timer") {
-        return "timer";
-    }
-    if (normalized === "stopwatch") {
-        return "stopwatch";
-    }
-    if (normalized === "pomodoro") {
-        return "pomodoro";
-    }
-    return null;
-}
+const SUB_TAB_ALIASES = {
+    alarm: "alarm",
+    world: "worldClock",
+    worldclock: "worldClock",
+    timer: "timer",
+    stopwatch: "stopwatch",
+    pomodoro: "pomodoro",
+};
+export const parseIpcSubTab = (raw) => { var _a; return typeof raw === "string" ? ((_a = SUB_TAB_ALIASES[raw.trim().toLowerCase()]) !== null && _a !== void 0 ? _a : null) : null; };
 function parseIpcTimerDurationMs(raw) {
-    if (raw === undefined || raw === null) {
-        return {
-            durationMs: null,
-            error: "timerStart requires a positive duration in seconds (e.g. 300, 5m, or 05:00)",
-        };
+    const requiredMsg = "timerStart requires a positive duration in seconds (e.g. 300, 5m, or 05:00)";
+    if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) {
+        return { durationMs: null, error: requiredMsg };
     }
-    let durationMs = null;
-    if (typeof raw === "number") {
-        if (isFinite(raw) && raw > 0 && Math.floor(raw) === raw) {
-            durationMs = raw * 1000;
-        }
-    }
-    else if (typeof raw === "string") {
-        const trimmed = raw.trim();
-        if (trimmed.length === 0) {
-            return {
-                durationMs: null,
-                error: "timerStart requires a positive duration in seconds (e.g. 300, 5m, or 05:00)",
-            };
-        }
-        durationMs = parseTimerDurationMs(trimmed);
-    }
+    const durationMs = typeof raw === "number"
+        ? (isFinite(raw) && raw > 0 && Math.floor(raw) === raw ? raw * 1000 : null)
+        : typeof raw === "string"
+            ? parseTimerDurationMs(raw.trim())
+            : null;
     if (durationMs === null || !isFinite(durationMs) || durationMs <= 0) {
-        return {
-            durationMs: null,
-            error: "Invalid timer duration '" +
-                String(raw) +
-                "'. Expected positive seconds (e.g. 300) or duration (e.g. 5m, 05:00)",
-        };
+        return { durationMs: null, error: `Invalid timer duration '${String(raw)}'. Expected positive seconds (e.g. 300) or duration (e.g. 5m, 05:00)` };
     }
     if (durationMs > MAX_IPC_TIMER_DURATION_MS) {
-        return {
-            durationMs: null,
-            error: "Timer duration '" + String(raw) + "' exceeds maximum (99:59:59)",
-        };
+        return { durationMs: null, error: `Timer duration '${String(raw)}' exceeds maximum (99:59:59)` };
     }
-    return { durationMs: durationMs, error: null };
+    return { durationMs, error: null };
 }
-function errorResult(engine, nowMs, message) {
-    return {
-        ok: false,
-        response: "ERROR: " + message,
-        snapshot: engine.getSnapshot(nowMs),
-        effects: [],
-    };
-}
-function okResult(action, message) {
-    return {
-        ok: true,
-        response: message,
-        snapshot: action.snapshot,
-        effects: action.effects,
-    };
-}
+const err = (engine, nowMs, message) => ({
+    ok: false, response: "ERROR: " + message, snapshot: engine.getSnapshot(nowMs), effects: [],
+});
+const ok = (action, response) => ({
+    ok: true, response, snapshot: action.snapshot, effects: action.effects,
+});
 export function buildIpcStatusPayload(snapshot, nowMs, systemUse24Hour) {
-    const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : snapshot.nowMs;
-    const effectiveUse24Hour = resolveUse24HourClock(snapshot.settings.timeFormatOverride, systemUse24Hour !== false);
-    // 1. Ringing alerts
-    const ringingAlerts = [];
-    for (let i = 0; i < snapshot.ringingAlerts.length; i++) {
-        const alert = snapshot.ringingAlerts[i];
-        if (!alert) {
-            continue;
-        }
-        ringingAlerts.push({
-            id: alert.id,
-            sourceType: alert.sourceType,
-            sourceId: alert.sourceId,
-            label: alert.label,
-            startedAtMs: alert.startedAtMs,
-            autoStopAtMs: alert.autoStopAtMs,
-            ringMode: alert.ringMode,
-            urgency: alert.urgency,
-            bypassDnd: alert.bypassDnd,
-        });
-    }
-    // 2. Timers
-    let runningCount = 0;
-    let pausedCount = 0;
-    let ringingCount = 0;
-    const timerItems = [];
+    const now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : snapshot.nowMs;
+    const use24Hour = resolveUse24HourClock(snapshot.settings.timeFormatOverride, systemUse24Hour !== false);
     const overtimeEnabled = snapshot.settings.timerOvertimeEnabled !== false;
-    for (let i = 0; i < snapshot.state.timers.length; i++) {
-        const timer = snapshot.state.timers[i];
-        if (!timer) {
-            continue;
-        }
-        if (timer.status === "running") {
-            runningCount += 1;
-        }
-        else if (timer.status === "paused") {
-            pausedCount += 1;
-        }
-        else if (timer.status === "ringing") {
-            ringingCount += 1;
-        }
-        const remainingMs = getTimerRemainingMs(timer, effectiveNow);
-        const overtimeMs = getTimerOvertimeMs(timer, effectiveNow, overtimeEnabled);
-        timerItems.push({
+    const timerItems = snapshot.state.timers.map((timer) => {
+        const remainingMs = getTimerRemainingMs(timer, now);
+        const overtimeMs = getTimerOvertimeMs(timer, now, overtimeEnabled);
+        return {
             id: timer.id,
             label: timer.label,
             status: timer.status,
             durationMs: timer.durationMs,
-            remainingMs: remainingMs,
-            overtimeMs: overtimeMs,
+            remainingMs,
+            overtimeMs,
             formattedRemaining: formatTimerDuration(remainingMs),
             formattedOvertime: overtimeMs > 0 ? formatOvertimeDuration(overtimeMs) : "",
-            progress: getTimerProgress(timer, effectiveNow),
+            progress: getTimerProgress(timer, now),
             endAtMs: timer.endAtMs,
             expiredAtMs: timer.expiredAtMs,
-        });
-    }
-    // 3. Stopwatch
+        };
+    });
     const sw = snapshot.state.stopwatch;
-    const elapsedMs = getStopwatchElapsedMs(sw, effectiveNow);
-    const currentLapSplitMs = getCurrentLapSplitMs(sw, effectiveNow);
-    // 4. Pomodoro
+    const elapsedMs = getStopwatchElapsedMs(sw, now);
     const pomo = snapshot.state.pomodoro;
-    const pomoRemainingMs = getPomodoroRemainingMs(pomo, effectiveNow);
-    // 5. Alarms & next upcoming alarm
-    let enabledCount = 0;
-    let snoozedCount = 0;
-    for (let i = 0; i < snapshot.state.alarms.length; i++) {
-        const alarm = snapshot.state.alarms[i];
-        if (!alarm) {
-            continue;
-        }
-        if (alarm.enabled) {
-            enabledCount += 1;
-        }
-        if (typeof alarm.snoozeUntilMs === "number" && isFinite(alarm.snoozeUntilMs)) {
-            snoozedCount += 1;
-        }
-    }
-    const upcoming = getNextUpcomingAlarm(snapshot.state.alarms, effectiveNow);
+    const pomoRemainingMs = getPomodoroRemainingMs(pomo, now);
+    const upcoming = getNextUpcomingAlarm(snapshot.state.alarms, now);
     let nextAlarm = null;
     if (upcoming) {
-        const timeDisplay = formatAlarmTime(upcoming.alarm.hour, upcoming.alarm.minute, effectiveUse24Hour);
-        const preview = formatNextRingPreview(upcoming.alarm, effectiveNow, effectiveUse24Hour);
+        const preview = formatNextRingPreview(upcoming.alarm, now, use24Hour);
         nextAlarm = {
             id: upcoming.alarm.id,
             label: upcoming.alarm.label,
             hour: upcoming.alarm.hour,
             minute: upcoming.alarm.minute,
-            displayTime: timeDisplay.displayTime,
+            displayTime: formatAlarmTime(upcoming.alarm.hour, upcoming.alarm.minute, use24Hour).displayTime,
             weekdays: upcoming.alarm.weekdays.slice(),
             weekdaySummary: formatWeekdaySummary(upcoming.alarm.weekdays),
             nextRingMs: upcoming.nextRingMs,
@@ -194,37 +84,30 @@ export function buildIpcStatusPayload(snapshot, nowMs, systemUse24Hour) {
             isSnoozed: upcoming.isSnoozed,
         };
     }
-    // 6. World clocks
-    const localOffsetMinutes = getLocalOffsetMinutes(effectiveNow);
-    const worldClocks = [];
-    for (let i = 0; i < snapshot.state.worldClocks.length; i++) {
-        const city = snapshot.state.worldClocks[i];
-        if (!city) {
-            continue;
-        }
-        worldClocks.push(computeWorldClockDisplay(city, effectiveNow, localOffsetMinutes, effectiveUse24Hour));
-    }
+    const localOffset = getLocalOffsetMinutes(now);
     return {
         pluginId: "dmsClock",
-        nowMs: effectiveNow,
+        nowMs: now,
         activeSubTab: snapshot.activeSubTab,
         visibleSubTabs: snapshot.visibleSubTabs.slice(),
         hasActiveWork: snapshot.hasActiveWork,
         barVisible: snapshot.barVisible,
-        use24Hour: effectiveUse24Hour,
-        ringingAlerts: ringingAlerts,
+        use24Hour,
+        ringingAlerts: snapshot.ringingAlerts.map(({ id, sourceType, sourceId, label, startedAtMs, autoStopAtMs, ringMode, urgency, bypassDnd }) => ({
+            id, sourceType, sourceId, label, startedAtMs, autoStopAtMs, ringMode, urgency, bypassDnd,
+        })),
         timers: {
             total: timerItems.length,
-            runningCount: runningCount,
-            pausedCount: pausedCount,
-            ringingCount: ringingCount,
+            runningCount: timerItems.filter((t) => t.status === "running").length,
+            pausedCount: timerItems.filter((t) => t.status === "paused").length,
+            ringingCount: timerItems.filter((t) => t.status === "ringing").length,
             items: timerItems,
         },
         stopwatch: {
             running: sw.running,
-            elapsedMs: elapsedMs,
+            elapsedMs,
             formatted: formatStopwatchDuration(elapsedMs),
-            currentLapSplitMs: currentLapSplitMs,
+            currentLapSplitMs: getCurrentLapSplitMs(sw, now),
             lapCount: sw.laps.length,
             laps: sw.laps.slice(),
         },
@@ -235,7 +118,7 @@ export function buildIpcStatusPayload(snapshot, nowMs, systemUse24Hour) {
             durationMs: pomo.durationMs,
             remainingMs: pomoRemainingMs,
             formattedRemaining: formatTimerDuration(pomoRemainingMs),
-            progress: getPomodoroProgress(pomo, effectiveNow),
+            progress: getPomodoroProgress(pomo, now),
             completedWorkSessions: pomo.completedWorkSessions,
             sessionNumber: getPomodoroSessionNumber(pomo, snapshot.settings),
             sessionsPerCycle: snapshot.settings.pomodoroSessionsPerCycle,
@@ -244,150 +127,95 @@ export function buildIpcStatusPayload(snapshot, nowMs, systemUse24Hour) {
         },
         alarms: {
             total: snapshot.state.alarms.length,
-            enabledCount: enabledCount,
-            snoozedCount: snoozedCount,
+            enabledCount: snapshot.state.alarms.filter((a) => a.enabled).length,
+            snoozedCount: snapshot.state.alarms.filter((a) => typeof a.snoozeUntilMs === "number" && isFinite(a.snoozeUntilMs)).length,
         },
-        nextAlarm: nextAlarm,
-        worldClocks: worldClocks,
+        nextAlarm,
+        worldClocks: snapshot.state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour)),
     };
 }
 export function executeIpcCommand(engine, command, args, nowMs, use24Hour) {
     const cmdName = typeof command === "string" ? command.trim() : "";
-    if (cmdName === "openTab") {
-        const rawTab = args.length > 0 ? args[0] : undefined;
-        const isEmpty = rawTab === undefined ||
-            rawTab === null ||
-            (typeof rawTab === "string" && rawTab.trim().length === 0);
-        if (isEmpty) {
-            const action = engine.dispatch({ type: "openTab" }, nowMs);
-            return okResult(action, "OK: opened " + action.snapshot.activeSubTab);
-        }
-        const parsedTab = parseIpcSubTab(rawTab);
-        if (parsedTab === null) {
-            return errorResult(engine, nowMs, "Unknown tab '" +
-                String(rawTab) +
-                "'. Valid tabs: alarm, world, timer, stopwatch, pomodoro");
-        }
-        const currentSnap = engine.getSnapshot(nowMs);
-        if (currentSnap.visibleSubTabs.indexOf(parsedTab) === -1) {
-            return errorResult(engine, nowMs, "Tab '" + parsedTab + "' is currently hidden in settings");
-        }
-        const action = engine.dispatch({ type: "openTab", subTab: parsedTab }, nowMs);
-        return okResult(action, "OK: opened " + action.snapshot.activeSubTab);
-    }
-    if (cmdName === "timerStart") {
-        const rawDuration = args.length > 0 ? args[0] : undefined;
-        const parsed = parseIpcTimerDurationMs(rawDuration);
-        if (parsed.durationMs === null) {
-            return errorResult(engine, nowMs, parsed.error || "Invalid timer duration");
-        }
-        const rawLabel = args.length > 1 ? args[1] : undefined;
-        const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
-        const action = engine.dispatch({ type: "startTimer", durationMs: parsed.durationMs, label: label }, nowMs);
-        const formatted = formatTimerDuration(parsed.durationMs);
-        const suffix = label.length > 0 ? " - " + label : "";
-        return okResult(action, "OK: timer started (" + formatted + suffix + ")");
-    }
-    if (cmdName === "timerPauseAll") {
-        const beforeSnap = engine.getSnapshot(nowMs);
-        let runningCount = 0;
-        for (let i = 0; i < beforeSnap.state.timers.length; i++) {
-            const timer = beforeSnap.state.timers[i];
-            if (timer && timer.status === "running") {
-                runningCount += 1;
+    switch (cmdName) {
+        case "openTab": {
+            const rawTab = args[0];
+            if (rawTab === undefined || rawTab === null || (typeof rawTab === "string" && !rawTab.trim())) {
+                const action = engine.dispatch({ type: "openTab" }, nowMs);
+                return ok(action, `OK: opened ${action.snapshot.activeSubTab}`);
             }
+            const parsedTab = parseIpcSubTab(rawTab);
+            if (!parsedTab)
+                return err(engine, nowMs, `Unknown tab '${String(rawTab)}'. Valid tabs: alarm, world, timer, stopwatch, pomodoro`);
+            if (!engine.getSnapshot(nowMs).visibleSubTabs.includes(parsedTab)) {
+                return err(engine, nowMs, `Tab '${parsedTab}' is currently hidden in settings`);
+            }
+            const action = engine.dispatch({ type: "openTab", subTab: parsedTab }, nowMs);
+            return ok(action, `OK: opened ${action.snapshot.activeSubTab}`);
         }
-        const action = engine.dispatch({ type: "pauseAllTimers" }, nowMs);
-        if (runningCount === 0) {
-            return okResult(action, "OK: no running timers to pause");
+        case "timerStart": {
+            const parsed = parseIpcTimerDurationMs(args[0]);
+            if (parsed.durationMs === null)
+                return err(engine, nowMs, parsed.error || "Invalid timer duration");
+            const label = typeof args[1] === "string" ? args[1].trim() : "";
+            const action = engine.dispatch({ type: "startTimer", durationMs: parsed.durationMs, label }, nowMs);
+            return ok(action, `OK: timer started (${formatTimerDuration(parsed.durationMs)}${label ? " - " + label : ""})`);
         }
-        return okResult(action, "OK: paused " + String(runningCount) + (runningCount === 1 ? " timer" : " timers"));
-    }
-    if (cmdName === "stopwatchToggle") {
-        const action = engine.dispatch({ type: "stopwatchToggle" }, nowMs);
-        return okResult(action, action.snapshot.state.stopwatch.running
-            ? "OK: stopwatch running"
-            : "OK: stopwatch paused");
-    }
-    if (cmdName === "stopwatchLap") {
-        const beforeSnap = engine.getSnapshot(nowMs);
-        if (!beforeSnap.state.stopwatch.running) {
-            return errorResult(engine, nowMs, "Stopwatch is not running");
+        case "timerPauseAll": {
+            const count = engine.getSnapshot(nowMs).state.timers.filter((t) => t.status === "running").length;
+            const action = engine.dispatch({ type: "pauseAllTimers" }, nowMs);
+            return ok(action, count === 0 ? "OK: no running timers to pause" : `OK: paused ${count} ${count === 1 ? "timer" : "timers"}`);
         }
-        const action = engine.dispatch({ type: "stopwatchLap" }, nowMs);
-        const laps = action.snapshot.state.stopwatch.laps;
-        const latest = laps.length > 0 ? laps[laps.length - 1] : null;
-        const formattedSplit = latest ? " (" + formatStopwatchDuration(latest.splitMs) + ")" : "";
-        return okResult(action, "OK: lap " + String(laps.length) + " recorded" + formattedSplit);
-    }
-    if (cmdName === "stopwatchReset") {
-        const action = engine.dispatch({ type: "stopwatchReset" }, nowMs);
-        return okResult(action, "OK: stopwatch reset");
-    }
-    if (cmdName === "pomodoroToggle") {
-        const action = engine.dispatch({ type: "pomodoroToggle" }, nowMs);
-        const pomo = action.snapshot.state.pomodoro;
-        const phaseLabel = getPomodoroPhaseLabel(pomo.phase);
-        return okResult(action, pomo.status === "running"
-            ? "OK: pomodoro running (" + phaseLabel + ")"
-            : "OK: pomodoro paused (" + phaseLabel + ")");
-    }
-    if (cmdName === "pomodoroSkip") {
-        const action = engine.dispatch({ type: "pomodoroSkip" }, nowMs);
-        const phaseLabel = getPomodoroPhaseLabel(action.snapshot.state.pomodoro.phase);
-        return okResult(action, "OK: pomodoro skipped to " + phaseLabel);
-    }
-    if (cmdName === "snooze") {
-        const snap = engine.getSnapshot(nowMs);
-        const alarmAlert = selectPrimaryAlert(snap.ringingAlerts, "alarm");
-        if (!alarmAlert) {
-            return errorResult(engine, nowMs, "No ringing alarm to snooze");
+        case "stopwatchToggle": {
+            const action = engine.dispatch({ type: "stopwatchToggle" }, nowMs);
+            return ok(action, action.snapshot.state.stopwatch.running ? "OK: stopwatch running" : "OK: stopwatch paused");
         }
-        const action = engine.dispatch({ type: "snoozeAlarm", id: alarmAlert.sourceId }, nowMs);
-        const mins = action.snapshot.settings.snoozeDurationMinutes;
-        return okResult(action, "OK: snoozed alarm for " + String(mins) + "m");
-    }
-    if (cmdName === "dismiss") {
-        const snap = engine.getSnapshot(nowMs);
-        const primary = selectPrimaryAlert(snap.ringingAlerts);
-        if (!primary) {
-            return {
-                ok: true,
-                response: "OK: no active alerts to dismiss",
-                snapshot: snap,
-                effects: [],
-            };
+        case "stopwatchLap": {
+            if (!engine.getSnapshot(nowMs).state.stopwatch.running)
+                return err(engine, nowMs, "Stopwatch is not running");
+            const action = engine.dispatch({ type: "stopwatchLap" }, nowMs);
+            const laps = action.snapshot.state.stopwatch.laps;
+            const latest = laps[laps.length - 1];
+            return ok(action, `OK: lap ${laps.length} recorded${latest ? ` (${formatStopwatchDuration(latest.splitMs)})` : ""}`);
         }
-        const action = engine.dispatch({ type: "dismissAlert", alertId: primary.id }, nowMs);
-        const labelSuffix = primary.label ? " (" + primary.label + ")" : "";
-        return okResult(action, "OK: dismissed " + primary.sourceType + " alert" + labelSuffix);
-    }
-    if (cmdName === "dismissAll") {
-        const snap = engine.getSnapshot(nowMs);
-        const count = snap.ringingAlerts.length;
-        if (count === 0) {
-            return {
-                ok: true,
-                response: "OK: no active alerts to dismiss",
-                snapshot: snap,
-                effects: [],
-            };
+        case "stopwatchReset":
+            return ok(engine.dispatch({ type: "stopwatchReset" }, nowMs), "OK: stopwatch reset");
+        case "pomodoroToggle": {
+            const action = engine.dispatch({ type: "pomodoroToggle" }, nowMs);
+            const pomo = action.snapshot.state.pomodoro;
+            return ok(action, `OK: pomodoro ${pomo.status === "running" ? "running" : "paused"} (${getPomodoroPhaseLabel(pomo.phase)})`);
         }
-        const action = engine.dispatch({ type: "dismissAllAlerts" }, nowMs);
-        return okResult(action, "OK: dismissed " + String(count) + (count === 1 ? " alert" : " alerts"));
+        case "pomodoroSkip": {
+            const action = engine.dispatch({ type: "pomodoroSkip" }, nowMs);
+            return ok(action, `OK: pomodoro skipped to ${getPomodoroPhaseLabel(action.snapshot.state.pomodoro.phase)}`);
+        }
+        case "snooze": {
+            const alarmAlert = selectPrimaryAlert(engine.getSnapshot(nowMs).ringingAlerts, "alarm");
+            if (!alarmAlert)
+                return err(engine, nowMs, "No ringing alarm to snooze");
+            const action = engine.dispatch({ type: "snoozeAlarm", id: alarmAlert.sourceId }, nowMs);
+            return ok(action, `OK: snoozed alarm for ${action.snapshot.settings.snoozeDurationMinutes}m`);
+        }
+        case "dismiss": {
+            const snap = engine.getSnapshot(nowMs);
+            const primary = selectPrimaryAlert(snap.ringingAlerts);
+            if (!primary)
+                return { ok: true, response: "OK: no active alerts to dismiss", snapshot: snap, effects: [] };
+            const action = engine.dispatch({ type: "dismissAlert", alertId: primary.id }, nowMs);
+            return ok(action, `OK: dismissed ${primary.sourceType} alert${primary.label ? ` (${primary.label})` : ""}`);
+        }
+        case "dismissAll": {
+            const snap = engine.getSnapshot(nowMs);
+            const count = snap.ringingAlerts.length;
+            if (count === 0)
+                return { ok: true, response: "OK: no active alerts to dismiss", snapshot: snap, effects: [] };
+            const action = engine.dispatch({ type: "dismissAllAlerts" }, nowMs);
+            return ok(action, `OK: dismissed ${count} ${count === 1 ? "alert" : "alerts"}`);
+        }
+        case "status": {
+            const snap = engine.getSnapshot(nowMs);
+            return { ok: true, response: JSON.stringify(buildIpcStatusPayload(snap, nowMs, use24Hour)), snapshot: snap, effects: [] };
+        }
+        default:
+            return err(engine, nowMs, `Unknown IPC command '${cmdName}'. Valid commands: ${IPC_COMMANDS.join(", ")}`);
     }
-    if (cmdName === "status") {
-        const snap = engine.getSnapshot(nowMs);
-        const payload = buildIpcStatusPayload(snap, nowMs, use24Hour);
-        return {
-            ok: true,
-            response: JSON.stringify(payload),
-            snapshot: snap,
-            effects: [],
-        };
-    }
-    return errorResult(engine, nowMs, "Unknown IPC command '" +
-        cmdName +
-        "'. Valid commands: " +
-        IPC_COMMANDS.join(", "));
 }

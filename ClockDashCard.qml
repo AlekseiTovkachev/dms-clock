@@ -4,6 +4,7 @@ import qs.Services
 import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
+import "./engine/engine.mjs" as ClockEngineMod
 
 DashCardComponent {
     id: root
@@ -13,30 +14,50 @@ DashCardComponent {
     property real nowMs: Date.now()
     property real frameTime: Date.now()
 
-    readonly property int _revision: daemon ? daemon.stateRevision : 0
-    readonly property int _weatherRevision: daemon ? daemon.weatherRevision : 0
+    readonly property int _revision: daemon?.stateRevision ?? 0
+    readonly property int _weatherRevision: daemon?.weatherRevision ?? 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
     readonly property bool _useFahrenheit: SettingsData.useFahrenheit
     readonly property bool _weatherEnabled: SettingsData.weatherEnabled
 
     readonly property var projection: {
-        const _rev = _revision;
-        const _24h = _use24Hour;
-        void _rev;
-        void _24h;
-        if (daemon && typeof daemon.getSurfaceProjection === "function") {
-            return daemon.getSurfaceProjection(root.nowMs, root.pausedTimerId);
-        }
-        return null;
+        void _revision;
+        void _use24Hour;
+        return daemon ? daemon.getSurfaceProjection(root.nowMs, root.pausedTimerId) : null;
     }
 
-    readonly property string kind: projection ? projection.kind : "worldClock"
-    readonly property bool isRinging: projection ? projection.isRinging === true : false
-    readonly property bool isActive: projection ? projection.isActive === true : false
-    readonly property bool isPaused: projection ? projection.isPaused === true : false
-    readonly property string alertSourceType: projection && projection.alertSourceType ? projection.alertSourceType : ""
-    readonly property int ringingCount: projection ? (projection.ringingCount || 0) : 0
-    readonly property var worldClockList: projection && Array.isArray(projection.worldClocks) ? projection.worldClocks : []
+    readonly property string kind: projection?.kind ?? "worldClock"
+    readonly property bool isRinging: projection?.isRinging === true
+    readonly property bool isActive: projection?.isActive === true
+    readonly property bool isPaused: projection?.isPaused === true
+    readonly property string alertSourceType: projection?.alertSourceType ?? ""
+    readonly property int ringingCount: projection?.ringingCount ?? 0
+    readonly property var worldClockList: Array.isArray(projection?.worldClocks) ? projection.worldClocks : []
+
+    readonly property string displayIcon: projection?.icon || "schedule"
+    readonly property string displayTitle: projection?.title || I18n.trFor("dmsClock", "Clock")
+    readonly property string displaySubtitle: projection?.subtitle || ""
+    readonly property string displayPrimaryText: {
+        if (projection) {
+            if (kind === "worldClock" && isExpandedHeight && projection.localClock?.displayTime)
+                return projection.localClock.displayTime;
+            if (projection.primaryText)
+                return projection.primaryText;
+        }
+        const d = new Date(root.nowMs);
+        return ClockEngineMod.formatAlarmTime(d.getHours(), d.getMinutes(), root._use24Hour).displayTime;
+    }
+    readonly property string headerMetaText: {
+        if (isRinging && ringingCount > 1)
+            return I18n.trFor("dmsClock", "+%1 more").arg(ringingCount - 1);
+        if (kind === "timer" && projection?.runningTimerCount > 1)
+            return I18n.trFor("dmsClock", "%1 active").arg(projection.runningTimerCount);
+        if (kind === "pomodoro" && projection)
+            return projection.pomodoroSessionNumber + "/" + projection.pomodoroSessionsPerCycle;
+        if (kind === "alarm" && projection?.alarmIsSnoozed)
+            return I18n.trFor("dmsClock", "Snoozed");
+        return "";
+    }
 
     readonly property real progressValue: {
         if (!projection || typeof projection.progress !== "number" || projection.progress < 0)
@@ -45,15 +66,12 @@ DashCardComponent {
             return projection.progress;
         const effectiveNow = Math.max(root.nowMs, root.frameTime);
         if (kind === "timer" && projection.timerId) {
-            const timers = daemon.timers || [];
-            for (let i = 0; i < timers.length; i++) {
-                if (timers[i] && timers[i].id === projection.timerId)
-                    return daemon.getTimerProgress(timers[i], effectiveNow);
-            }
+            const timer = (daemon.timers || []).find(t => t && t.id === projection.timerId);
+            if (timer)
+                return ClockEngineMod.getTimerProgress(timer, effectiveNow);
         }
-        if (kind === "pomodoro") {
-            return daemon.getPomodoroProgress(effectiveNow);
-        }
+        if (kind === "pomodoro")
+            return ClockEngineMod.getPomodoroProgress(daemon.pomodoro, effectiveNow);
         return projection.progress;
     }
 
@@ -64,44 +82,65 @@ DashCardComponent {
     readonly property bool isWideWidth: width >= 460
     readonly property bool useIconOnlyActions: isCompactHeight || isNarrowWidth
 
-    readonly property bool hasInlineControls: {
-        if (kind === "ringing" || kind === "timer" || kind === "pomodoro" || kind === "stopwatch")
-            return true;
-        if (kind === "alarm" && projection && projection.alarmIsSnoozed)
-            return true;
-        return false;
+    readonly property var controls: {
+        if (!projection)
+            return null;
+        if (kind === "ringing") {
+            const secondary = alertSourceType === "alarm"
+                ? { label: I18n.trFor("dmsClock", "Snooze"), icon: "snooze", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "snooze" } }
+                : alertSourceType === "timer"
+                    ? { label: I18n.trFor("dmsClock", "+1 min"), icon: "more_time", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "addMinute" } }
+                    : null;
+            return {
+                primary: { label: I18n.trFor("dmsClock", "Dismiss"), icon: "notifications_off", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "dismiss" } },
+                secondary: secondary
+            };
+        }
+        if (kind === "timer" && projection.timerId) {
+            return {
+                primary: isPaused
+                    ? { label: I18n.trFor("dmsClock", "Resume"), icon: "play_arrow", cmd: { type: "resumeTimer", id: projection.timerId } }
+                    : { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", pauseTimerId: projection.timerId, cmd: { type: "pauseTimer", id: projection.timerId } },
+                secondary: { label: I18n.trFor("dmsClock", "+1 min"), icon: "more_time", cmd: { type: "addTimerMinute", id: projection.timerId } }
+            };
+        }
+        if (kind === "pomodoro") {
+            return {
+                primary: { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", cmd: { type: "pomodoroToggle" } },
+                secondary: { label: I18n.trFor("dmsClock", "Skip"), icon: "skip_next", cmd: { type: "pomodoroSkip" } }
+            };
+        }
+        if (kind === "stopwatch") {
+            return {
+                primary: { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", cmd: { type: "stopwatchPause" } },
+                secondary: { label: I18n.trFor("dmsClock", "Lap"), icon: "flag", cmd: { type: "stopwatchLap" } }
+            };
+        }
+        if (kind === "alarm" && projection.alarmIsSnoozed && projection.alarmId) {
+            return {
+                primary: { label: I18n.trFor("dmsClock", "Cancel Snooze"), icon: "alarm_off", cmd: { type: "cancelAlarmSnooze", id: projection.alarmId } },
+                secondary: null
+            };
+        }
+        return null;
     }
 
     readonly property color fgPrimary: isRinging ? Theme.onErrorContainer : root.contentColor
     readonly property color fgSecondary: isRinging ? Theme.withAlpha(Theme.onErrorContainer, 0.84) : root.mutedColor
     readonly property color stateAccent: {
-        if (isRinging)
-            return Theme.onErrorContainer;
-        if (isPaused)
-            return Theme.secondary;
-        if (kind === "pomodoro" && projection && projection.pomodoroPhase === "shortBreak")
-            return Theme.secondary;
-        if (kind === "pomodoro" && projection && projection.pomodoroPhase === "longBreak")
-            return Theme.tertiary;
+        if (isRinging) return Theme.onErrorContainer;
+        if (isPaused) return Theme.secondary;
+        if (kind === "pomodoro" && projection?.pomodoroPhase === "shortBreak") return Theme.secondary;
+        if (kind === "pomodoro" && projection?.pomodoroPhase === "longBreak") return Theme.tertiary;
         return root.accentColor;
     }
 
-    readonly property int maxVisibleWorldClocks: {
-        if (isCompactHeight)
-            return 0;
-        const availH = Math.max(0, height - pad * 2 - 80);
-        const perRow = 26;
-        const rows = Math.max(1, Math.floor(availH / perRow));
-        const cols = isWideWidth && worldClockList.length > 2 ? 2 : 1;
-        return Math.min(worldClockList.length, rows * cols, 8);
-    }
-
     readonly property var visibleWorldClocks: {
-        const list = worldClockList;
-        const limit = maxVisibleWorldClocks;
-        if (limit <= 0 || list.length === 0)
+        if (isCompactHeight || worldClockList.length === 0)
             return [];
-        return list.slice(0, limit);
+        const rows = Math.max(1, Math.floor(Math.max(0, height - pad * 2 - 80) / 26));
+        const cols = isWideWidth && worldClockList.length > 2 ? 2 : 1;
+        return worldClockList.slice(0, Math.min(worldClockList.length, rows * cols, 8));
     }
 
     clickable: true
@@ -111,25 +150,23 @@ DashCardComponent {
     color: isRinging ? Theme.errorContainer : root.surfaceColor
     border.color: isRinging ? Theme.error : Theme.outlineVariant
 
-    onClicked: {
-        if (root.daemon && root.projection && root.projection.targetSubTab) {
-            root.daemon.setActiveSubTab(root.projection.targetSubTab);
-        }
-    }
+    onClicked: if (root.daemon && root.projection?.targetSubTab) root.daemon.setActiveSubTab(root.projection.targetSubTab)
+    onLiveChanged: if (live) { root.nowMs = Date.now(); root.frameTime = root.nowMs; }
 
-    onLiveChanged: {
-        if (live) {
-            root.nowMs = Date.now();
-            root.frameTime = root.nowMs;
-        }
+    function runControl(ctrl) {
+        if (!root.daemon || !ctrl?.cmd)
+            return;
+        if (ctrl.pauseTimerId)
+            root.pausedTimerId = ctrl.pauseTimerId;
+        root.daemon.dispatch(ctrl.cmd);
     }
 
     function cityWeatherInfo(cityId) {
         void _weatherRevision;
         void _useFahrenheit;
-        if (!_weatherEnabled || !daemon || !daemon.worldClockWeather || !cityId)
+        if (!_weatherEnabled || !cityId)
             return null;
-        const entry = daemon.worldClockWeather[cityId];
+        const entry = daemon?.worldClockWeather?.[cityId];
         if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
             return null;
         return {
@@ -138,177 +175,7 @@ DashCardComponent {
         };
     }
 
-    function formatFallbackLocalTime(ms) {
-        const d = new Date(ms);
-        const minutes = String(d.getMinutes()).padStart(2, "0");
-        if (root._use24Hour) {
-            return String(d.getHours()).padStart(2, "0") + ":" + minutes;
-        }
-        const h12 = d.getHours() % 12 || 12;
-        const suffix = d.getHours() >= 12 ? "PM" : "AM";
-        return h12 + ":" + minutes + " " + suffix;
-    }
-
-    function displayPrimaryText() {
-        if (!projection)
-            return formatFallbackLocalTime(root.nowMs);
-        if (kind === "worldClock" && isExpandedHeight && projection.localClock && projection.localClock.displayTime) {
-            return projection.localClock.displayTime;
-        }
-        return projection.primaryText || formatFallbackLocalTime(root.nowMs);
-    }
-
-    function displayTitle() {
-        if (!projection)
-            return I18n.trFor("dmsClock", "Clock");
-        return projection.title || I18n.trFor("dmsClock", "Clock");
-    }
-
-    function displaySubtitle() {
-        if (!projection)
-            return "";
-        return projection.subtitle || "";
-    }
-
-    function displayIcon() {
-        if (!projection)
-            return "schedule";
-        return projection.icon || "schedule";
-    }
-
-    function headerMetaText() {
-        if (isRinging && ringingCount > 1)
-            return I18n.trFor("dmsClock", "+%1 more").arg(ringingCount - 1);
-        if (kind === "timer" && projection && projection.runningTimerCount > 1)
-            return I18n.trFor("dmsClock", "%1 active").arg(projection.runningTimerCount);
-        if (kind === "pomodoro" && projection)
-            return projection.pomodoroSessionNumber + "/" + projection.pomodoroSessionsPerCycle;
-        if (kind === "alarm" && projection && projection.alarmIsSnoozed)
-            return I18n.trFor("dmsClock", "Snoozed");
-        return "";
-    }
-
-    function triggerPrimaryControl() {
-        if (!root.daemon || !root.projection)
-            return;
-        if (root.kind === "ringing") {
-            if (root.projection.alertId) {
-                root.daemon.handleAlertAction(root.projection.alertId, "dismiss");
-            }
-            return;
-        }
-        if (root.kind === "timer" && root.projection.timerId) {
-            if (root.isPaused) {
-                root.daemon.resumeTimer(root.projection.timerId);
-            } else {
-                root.pausedTimerId = root.projection.timerId;
-                root.daemon.pauseTimer(root.pausedTimerId);
-            }
-            return;
-        }
-        if (root.kind === "pomodoro") {
-            root.daemon.pomodoroToggle();
-            return;
-        }
-        if (root.kind === "stopwatch") {
-            root.daemon.stopwatchPause();
-            return;
-        }
-        if (root.kind === "alarm" && root.projection.alarmIsSnoozed && root.projection.alarmId) {
-            root.daemon.cancelAlarmSnooze(root.projection.alarmId);
-        }
-    }
-
-    function triggerSecondaryControl() {
-        if (!root.daemon || !root.projection)
-            return;
-        if (root.kind === "ringing" && root.projection.alertId) {
-            if (root.alertSourceType === "alarm") {
-                root.daemon.handleAlertAction(root.projection.alertId, "snooze");
-            } else if (root.alertSourceType === "timer") {
-                root.daemon.handleAlertAction(root.projection.alertId, "addMinute");
-            }
-            return;
-        }
-        if (root.kind === "timer" && root.projection.timerId) {
-            root.daemon.addTimerMinute(root.projection.timerId);
-            return;
-        }
-        if (root.kind === "pomodoro") {
-            root.daemon.pomodoroSkip();
-            return;
-        }
-        if (root.kind === "stopwatch") {
-            root.daemon.stopwatchLap();
-        }
-    }
-
-    readonly property bool hasSecondaryControl: {
-        if (kind === "ringing")
-            return alertSourceType === "alarm" || alertSourceType === "timer";
-        return kind === "timer" || kind === "pomodoro" || kind === "stopwatch";
-    }
-
-    readonly property string primaryControlLabel: {
-        if (kind === "ringing")
-            return I18n.trFor("dmsClock", "Dismiss");
-        if (kind === "timer")
-            return isPaused ? I18n.trFor("dmsClock", "Resume") : I18n.trFor("dmsClock", "Pause");
-        if (kind === "pomodoro" || kind === "stopwatch")
-            return I18n.trFor("dmsClock", "Pause");
-        if (kind === "alarm" && projection && projection.alarmIsSnoozed)
-            return I18n.trFor("dmsClock", "Cancel Snooze");
-        return "";
-    }
-
-    readonly property string primaryControlIcon: {
-        if (kind === "ringing")
-            return "notifications_off";
-        if (kind === "timer")
-            return isPaused ? "play_arrow" : "pause";
-        if (kind === "pomodoro" || kind === "stopwatch")
-            return "pause";
-        if (kind === "alarm")
-            return "alarm_off";
-        return "";
-    }
-
-    readonly property string secondaryControlLabel: {
-        if (kind === "ringing") {
-            if (alertSourceType === "alarm")
-                return I18n.trFor("dmsClock", "Snooze");
-            if (alertSourceType === "timer")
-                return I18n.trFor("dmsClock", "+1 min");
-            return "";
-        }
-        if (kind === "timer")
-            return I18n.trFor("dmsClock", "+1 min");
-        if (kind === "pomodoro")
-            return I18n.trFor("dmsClock", "Skip");
-        if (kind === "stopwatch")
-            return I18n.trFor("dmsClock", "Lap");
-        return "";
-    }
-
-    readonly property string secondaryControlIcon: {
-        if (kind === "ringing") {
-            if (alertSourceType === "alarm")
-                return "snooze";
-            if (alertSourceType === "timer")
-                return "more_time";
-            return "";
-        }
-        if (kind === "timer")
-            return "more_time";
-        if (kind === "pomodoro")
-            return "skip_next";
-        if (kind === "stopwatch")
-            return "flag";
-        return "";
-    }
-
     Timer {
-        id: cardTickTimer
         interval: root.kind === "stopwatch" ? 50 : (root.isActive || root.isRinging ? 250 : 1000)
         repeat: true
         running: root.live
@@ -327,7 +194,6 @@ DashCardComponent {
 
     // Compact 1-row layout (minW: 2, minH: 1 -> ~260x96 px)
     Item {
-        id: compactLayout
         anchors.fill: parent
         visible: root.isCompactHeight
 
@@ -354,7 +220,7 @@ DashCardComponent {
                     animated: false
 
                     DIcon {
-                        name: root.displayIcon()
+                        name: root.displayIcon
                         size: Theme.iconSizeSmall
                         color: root.stateAccent
                     }
@@ -363,7 +229,7 @@ DashCardComponent {
                 DIcon {
                     anchors.centerIn: parent
                     visible: root.progressValue < 0 || root.isRinging
-                    name: root.displayIcon()
+                    name: root.displayIcon
                     size: Theme.iconSize
                     color: root.stateAccent
                     filled: root.isRinging
@@ -377,7 +243,7 @@ DashCardComponent {
 
                 StyledText {
                     width: parent.width
-                    text: root.displayPrimaryText()
+                    text: root.displayPrimaryText
                     font.pixelSize: root.isNarrowWidth ? Theme.fontSizeLarge : Theme.fontSizeXLarge
                     font.weight: Theme.fontWeightMedium
                     font.features: ({ "tnum": 1 })
@@ -389,18 +255,14 @@ DashCardComponent {
                 StyledText {
                     width: parent.width
                     text: {
-                        const t = root.displayTitle();
-                        const s = root.displaySubtitle();
                         if (root.kind === "worldClock") {
-                            if (root.worldClockList.length > 0 && !root.isNarrowWidth) {
-                                const first = root.worldClockList[0];
-                                return first.city + " " + first.displayTime;
-                            }
-                            return s || t;
+                            if (root.worldClockList.length > 0 && !root.isNarrowWidth)
+                                return root.worldClockList[0].city + " " + root.worldClockList[0].displayTime;
+                            return root.displaySubtitle || root.displayTitle;
                         }
                         if (root.isNarrowWidth)
-                            return t;
-                        return s ? (t + " · " + s) : t;
+                            return root.displayTitle;
+                        return root.displaySubtitle ? (root.displayTitle + " · " + root.displaySubtitle) : root.displayTitle;
                     }
                     font.pixelSize: Theme.fontSizeSmall
                     color: root.fgSecondary
@@ -415,18 +277,18 @@ DashCardComponent {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacingXS
-            visible: root.hasInlineControls
+            visible: root.controls !== null
 
             DIconButton {
-                visible: root.hasSecondaryControl
+                visible: !!root.controls?.secondary
                 enabled: root.interactive
                 size: "s"
                 widthMode: "narrow"
                 variant: root.isRinging ? "outlined" : "standard"
-                iconName: root.secondaryControlIcon
+                iconName: root.controls?.secondary?.icon ?? ""
                 iconColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
-                tooltipText: root.secondaryControlLabel
-                onClicked: root.triggerSecondaryControl()
+                tooltipText: root.controls?.secondary?.label ?? ""
+                onClicked: root.runControl(root.controls?.secondary)
             }
 
             DIconButton {
@@ -434,22 +296,20 @@ DashCardComponent {
                 size: "s"
                 widthMode: "narrow"
                 variant: "filled"
-                iconName: root.primaryControlIcon
+                iconName: root.controls?.primary?.icon ?? ""
                 containerColor: root.isRinging ? Theme.error : Theme.primary
                 contentColor: root.isRinging ? Theme.onError : Theme.onPrimary
-                tooltipText: root.primaryControlLabel
-                onClicked: root.triggerPrimaryControl()
+                tooltipText: root.controls?.primary?.label ?? ""
+                onClicked: root.runControl(root.controls?.primary)
             }
         }
     }
 
     // Standard (2+ rows) and Expanded (3+ rows) layout
     Item {
-        id: standardLayout
         anchors.fill: parent
         visible: !root.isCompactHeight
 
-        // Quiet Top Header Row
         Item {
             id: headerBar
             anchors.left: parent.left
@@ -467,7 +327,7 @@ DashCardComponent {
 
                 DIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    name: root.displayIcon()
+                    name: root.displayIcon
                     size: Theme.iconSizeSmall
                     color: root.isRinging ? Theme.onErrorContainer : root.stateAccent
                     filled: root.isRinging
@@ -476,7 +336,7 @@ DashCardComponent {
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, headerTitleRow.width - Theme.iconSizeSmall - Theme.spacingXS)
-                    text: root.displayTitle()
+                    text: root.displayTitle
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Theme.fontWeightMedium
                     color: root.fgSecondary
@@ -490,7 +350,7 @@ DashCardComponent {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
-                text: root.headerMetaText()
+                text: root.headerMetaText
                 font.pixelSize: Theme.fontSizeXSmall
                 font.weight: Theme.fontWeightMedium
                 font.features: ({ "tnum": 1 })
@@ -498,9 +358,7 @@ DashCardComponent {
             }
         }
 
-        // Center Body (Hero readout + optional smooth progress ring OR world clocks list)
         Item {
-            id: bodyArea
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: headerBar.bottom
@@ -539,7 +397,7 @@ DashCardComponent {
 
                         StyledText {
                             width: parent.width
-                            text: root.displayPrimaryText()
+                            text: root.displayPrimaryText
                             font.pixelSize: root.isExpandedHeight
                                 ? Theme.fontSizeDisplay
                                 : (root.isNarrowWidth ? Theme.fontSizeXLarge : Theme.fontSizeXXLarge)
@@ -553,7 +411,7 @@ DashCardComponent {
                         StyledText {
                             width: parent.width
                             visible: text !== ""
-                            text: root.displaySubtitle()
+                            text: root.displaySubtitle
                             font.pixelSize: Theme.fontSizeSmall
                             color: root.fgSecondary
                             elide: Text.ElideRight
@@ -575,7 +433,7 @@ DashCardComponent {
 
                     StyledText {
                         id: localHeroTime
-                        text: root.displayPrimaryText()
+                        text: root.displayPrimaryText
                         font.pixelSize: root.isExpandedHeight ? Theme.fontSizeXXLarge : Theme.fontSizeXLarge
                         font.weight: Theme.fontWeightMedium
                         font.features: ({ "tnum": 1 })
@@ -583,10 +441,9 @@ DashCardComponent {
                     }
 
                     StyledText {
-                        id: localHeroDate
                         anchors.baseline: localHeroTime.baseline
                         width: Math.max(0, parent.width - localHeroTime.implicitWidth - Theme.spacingS)
-                        text: root.displaySubtitle()
+                        text: root.displaySubtitle
                         font.pixelSize: Theme.fontSizeSmall
                         color: root.fgSecondary
                         elide: Text.ElideRight
@@ -619,7 +476,7 @@ DashCardComponent {
                                 anchors.right: cityTimeRow.left
                                 anchors.rightMargin: Theme.spacingXS
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: cityRow.city ? cityRow.city.city : ""
+                                text: cityRow.city?.city ?? ""
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: root.fgSecondary
                                 elide: Text.ElideRight
@@ -639,14 +496,14 @@ DashCardComponent {
 
                                     DIcon {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        name: cityRow.weather ? cityRow.weather.icon : ""
+                                        name: cityRow.weather?.icon ?? ""
                                         size: 13
                                         color: root.fgSecondary
                                     }
 
                                     StyledText {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: cityRow.weather ? cityRow.weather.temp : ""
+                                        text: cityRow.weather?.temp ?? ""
                                         font.pixelSize: Theme.fontSizeXSmall
                                         font.features: ({ "tnum": 1 })
                                         color: root.fgSecondary
@@ -655,7 +512,7 @@ DashCardComponent {
 
                                 StyledText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: cityRow.city ? cityRow.city.displayTime : ""
+                                    text: cityRow.city?.displayTime ?? ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     font.weight: Theme.fontWeightMedium
                                     font.features: ({ "tnum": 1 })
@@ -668,38 +525,37 @@ DashCardComponent {
             }
         }
 
-        // Bottom Inline Quick Controls Row
         Row {
             id: actionBar
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             spacing: Theme.spacingXS
-            visible: root.hasInlineControls
+            visible: root.controls !== null
 
             DButton {
                 enabled: root.interactive
-                text: root.useIconOnlyActions ? "" : root.primaryControlLabel
-                iconName: root.primaryControlIcon
+                text: root.useIconOnlyActions ? "" : (root.controls?.primary?.label ?? "")
+                iconName: root.controls?.primary?.icon ?? ""
                 variant: "filled"
                 danger: root.isRinging
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
-                tooltipText: root.primaryControlLabel
-                onClicked: root.triggerPrimaryControl()
+                tooltipText: root.controls?.primary?.label ?? ""
+                onClicked: root.runControl(root.controls?.primary)
             }
 
             DButton {
-                visible: root.hasSecondaryControl
+                visible: !!root.controls?.secondary
                 enabled: root.interactive
-                text: root.useIconOnlyActions ? "" : root.secondaryControlLabel
-                iconName: root.secondaryControlIcon
+                text: root.useIconOnlyActions ? "" : (root.controls?.secondary?.label ?? "")
+                iconName: root.controls?.secondary?.icon ?? ""
                 variant: root.isRinging ? "outlined" : "text"
                 textColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
-                tooltipText: root.secondaryControlLabel
-                onClicked: root.triggerSecondaryControl()
+                tooltipText: root.controls?.secondary?.label ?? ""
+                onClicked: root.runControl(root.controls?.secondary)
             }
 
             DButton {
@@ -710,10 +566,7 @@ DashCardComponent {
                 danger: true
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: 0
-                onClicked: {
-                    if (root.daemon)
-                        root.daemon.dismissAllAlerts();
-                }
+                onClicked: root.daemon?.dismissAllAlerts()
             }
         }
     }

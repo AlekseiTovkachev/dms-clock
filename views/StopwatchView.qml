@@ -32,19 +32,19 @@ Item {
             return false;
         switch (event.key) {
         case Qt.Key_Space:
-            daemon.stopwatchToggle();
+            daemon.dispatch({ type: "stopwatchToggle" });
             _refreshDisplayClock();
             return true;
         case Qt.Key_L:
             if (root.stopwatchRunning) {
-                daemon.stopwatchLap();
+                daemon.dispatch({ type: "stopwatchLap" });
                 _refreshDisplayClock();
                 return true;
             }
             return false;
         case Qt.Key_R:
             if (root.hasElapsed) {
-                daemon.stopwatchReset();
+                daemon.dispatch({ type: "stopwatchReset" });
                 _refreshDisplayClock();
                 return true;
             }
@@ -138,7 +138,7 @@ Item {
                         tooltipText: I18n.trFor("dmsClock", "Reset stopwatch")
                         iconName: "restart_alt"
                         buttonSize: primary.height
-                        onClicked: root.daemon.stopwatchReset()
+                        onClicked: root.daemon?.dispatch({ type: "stopwatchReset" })
                     }
 
                     StyledText {
@@ -160,7 +160,7 @@ Item {
                         variant: "filled"
                         buttonHeight: 44
                         enabled: !!root.daemon
-                        onClicked: root.daemon.stopwatchToggle()
+                        onClicked: root.daemon?.dispatch({ type: "stopwatchToggle" })
                     }
 
                     DButton {
@@ -172,7 +172,7 @@ Item {
                         iconName: "flag"
                         variant: "text"
                         buttonHeight: primary.height
-                        onClicked: root.daemon.stopwatchLap()
+                        onClicked: root.daemon?.dispatch({ type: "stopwatchLap" })
                     }
                 }
             }
@@ -224,7 +224,7 @@ Item {
                     DActionButton {
                         tooltipText: I18n.trFor("dmsClock", "Copy laps")
                         iconName: "content_copy"
-                        onClicked: root.daemon.stopwatchCopyLaps()
+                        onClicked: root.daemon?.dispatch({ type: "stopwatchCopyLaps" })
                     }
                 }
 

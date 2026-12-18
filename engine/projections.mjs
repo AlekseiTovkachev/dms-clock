@@ -1,87 +1,43 @@
 import { selectPrimaryAlert } from "./alerts.mjs";
 import { resolveVisibleSubTab } from "./settings.mjs";
-import { formatAlarmTime, formatNextRingPreview, getNextUpcomingAlarm, } from "./alarms.mjs";
+import { formatAlarmTime, formatNextRingPreview, getNextUpcomingAlarm } from "./alarms.mjs";
 import { formatStopwatchDuration, getStopwatchElapsedMs } from "./stopwatch.mjs";
 import { getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
-import { formatOvertimeDuration, formatTimerDuration, getTimerProgress, getTimerRemainingMs, } from "./timers.mjs";
+import { formatOvertimeDuration, formatTimerDuration, getTimerProgress, getTimerRemainingMs } from "./timers.mjs";
 import { computeLocalClockDisplay, computeWorldClockDisplay, getLocalOffsetMinutes, resolveUse24HourClock, } from "./worldClock.mjs";
 function formatShortLocalTime(localClock, use24Hour) {
     const parts = localClock.timeDigits.split(":");
-    const hhmm = parts.length >= 2 ? parts[0] + ":" + parts[1] : localClock.timeDigits;
-    if (use24Hour || !localClock.period) {
-        return hhmm;
-    }
-    return hhmm + " " + localClock.period;
-}
-function findAlarmById(alarms, id) {
-    for (let i = 0; i < alarms.length; i++) {
-        const alarm = alarms[i];
-        if (alarm && alarm.id === id) {
-            return alarm;
-        }
-    }
-    return null;
+    const hhmm = parts.length >= 2 ? `${parts[0]}:${parts[1]}` : localClock.timeDigits;
+    return use24Hour || !localClock.period ? hhmm : `${hhmm} ${localClock.period}`;
 }
 function findShortestRunningTimer(timers, nowMs) {
     let best = null;
-    let bestRemaining = 0;
+    let bestRem = 0;
     let runningCount = 0;
-    for (let i = 0; i < timers.length; i++) {
-        const timer = timers[i];
-        if (!timer || timer.status !== "running") {
+    for (const timer of timers) {
+        if (timer.status !== "running")
             continue;
-        }
         runningCount += 1;
         const rem = getTimerRemainingMs(timer, nowMs);
-        if (!best) {
+        if (!best ||
+            rem < bestRem ||
+            (rem === bestRem && (timer.durationMs < best.durationMs || (timer.durationMs === best.durationMs && timer.id < best.id)))) {
             best = timer;
-            bestRemaining = rem;
-            continue;
-        }
-        if (rem < bestRemaining) {
-            best = timer;
-            bestRemaining = rem;
-            continue;
-        }
-        if (rem === bestRemaining) {
-            if (timer.durationMs < best.durationMs) {
-                best = timer;
-                bestRemaining = rem;
-            }
-            else if (timer.durationMs === best.durationMs && timer.id < best.id) {
-                best = timer;
-                bestRemaining = rem;
-            }
+            bestRem = rem;
         }
     }
-    if (!best) {
-        return null;
-    }
-    return {
-        timer: best,
-        remainingMs: bestRemaining,
-        runningCount: runningCount,
-    };
+    return best ? { timer: best, remainingMs: bestRem, runningCount } : null;
 }
 export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour, options) {
-    const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    var _a;
+    const now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
     const use24Hour = resolveUse24HourClock(settings.timeFormatOverride, systemUse24Hour !== undefined ? systemUse24Hour : true);
-    const localOffsetMinutes = options && typeof options.localOffsetMinutes === "number" && isFinite(options.localOffsetMinutes)
+    const localOffset = typeof (options === null || options === void 0 ? void 0 : options.localOffsetMinutes) === "number" && isFinite(options.localOffsetMinutes)
         ? options.localOffsetMinutes
-        : getLocalOffsetMinutes(effectiveNow);
-    const localTimezoneAbbr = options && typeof options.localTimezoneAbbr === "string" ? options.localTimezoneAbbr : "";
-    const localClock = computeLocalClockDisplay(effectiveNow, localOffsetMinutes, localTimezoneAbbr, use24Hour);
-    const worldClocks = [];
-    for (let i = 0; i < state.worldClocks.length; i++) {
-        const city = state.worldClocks[i];
-        if (city) {
-            worldClocks.push(computeWorldClockDisplay(city, effectiveNow, localOffsetMinutes, use24Hour));
-        }
-    }
+        : getLocalOffsetMinutes(now);
+    const localClock = computeLocalClockDisplay(now, localOffset, (_a = options === null || options === void 0 ? void 0 : options.localTimezoneAbbr) !== null && _a !== void 0 ? _a : "", use24Hour);
+    const worldClocks = state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour));
     const shortLocalTime = formatShortLocalTime(localClock, use24Hour);
-    const subtitle = localClock.abbr
-        ? localClock.dateLabel + " · " + localClock.abbr
-        : localClock.dateLabel;
     const base = {
         isRinging: false,
         isActive: false,
@@ -102,196 +58,81 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
         stopwatchLapCount: state.stopwatch.laps.length,
         remainingMs: null,
         elapsedMs: null,
-        localClock: localClock,
-        worldClocks: worldClocks,
+        localClock,
+        worldClocks,
     };
     // Tier 1: Ringing alert
     const primaryAlert = selectPrimaryAlert(state.activeAlerts);
     if (primaryAlert) {
-        const extraCount = state.activeAlerts.length - 1;
-        let rawTargetSubTab = "alarm";
-        let defaultTitle = "Alarm";
-        let statusLabel = "Alarm ringing";
-        let primaryText = "Ringing";
-        let compactText = "Ringing";
+        const extra = state.activeAlerts.length - 1;
+        let rawTab = "pomodoro";
+        let defaultTitle = "Pomodoro";
+        let statusLabel = "Pomodoro complete";
+        let text = "00:00";
         let timerId = null;
         let alarmId = null;
         let elapsedMs = null;
         if (primaryAlert.sourceType === "alarm") {
-            rawTargetSubTab = "alarm";
+            rawTab = "alarm";
             defaultTitle = "Alarm";
             statusLabel = "Alarm ringing";
             alarmId = primaryAlert.sourceId;
-            const alarm = findAlarmById(state.alarms, primaryAlert.sourceId);
-            if (alarm) {
-                const formatted = formatAlarmTime(alarm.hour, alarm.minute, use24Hour).displayTime;
-                primaryText = formatted;
-                compactText = formatted;
-            }
-            else {
-                primaryText = "Alarm";
-                compactText = "Alarm";
-            }
+            const alarm = state.alarms.find((a) => a.id === primaryAlert.sourceId);
+            text = alarm ? formatAlarmTime(alarm.hour, alarm.minute, use24Hour).displayTime : "Alarm";
         }
         else if (primaryAlert.sourceType === "timer") {
-            rawTargetSubTab = "timer";
+            rawTab = "timer";
             defaultTitle = "Timer";
             statusLabel = "Timer finished";
             timerId = primaryAlert.sourceId;
-            const overtimeMs = Math.max(0, effectiveNow - primaryAlert.startedAtMs);
-            elapsedMs = overtimeMs;
-            if (settings.timerOvertimeEnabled) {
-                const overtimeStr = formatOvertimeDuration(overtimeMs);
-                primaryText = overtimeStr;
-                compactText = overtimeStr;
-            }
-            else {
-                primaryText = "00:00";
-                compactText = "00:00";
-            }
+            elapsedMs = Math.max(0, now - primaryAlert.startedAtMs);
+            text = settings.timerOvertimeEnabled ? formatOvertimeDuration(elapsedMs) : "00:00";
         }
-        else {
-            rawTargetSubTab = "pomodoro";
-            defaultTitle = "Pomodoro";
-            statusLabel = "Pomodoro complete";
-            primaryText = "00:00";
-            compactText = "00:00";
-        }
-        const alertTitle = primaryAlert.label.trim() ? primaryAlert.label.trim() : defaultTitle;
-        const alertSubtitle = extraCount > 0 ? statusLabel + " · +" + String(extraCount) + " more" : statusLabel;
-        return Object.assign({}, base, {
-            kind: "ringing",
-            targetSubTab: resolveVisibleSubTab(rawTargetSubTab, settings),
-            icon: "notifications_active",
-            title: alertTitle,
-            subtitle: alertSubtitle,
-            primaryText: primaryText,
-            compactText: compactText,
-            isRinging: true,
-            isActive: true,
-            progress: 1,
-            alertId: primaryAlert.id,
-            alertSourceType: primaryAlert.sourceType,
-            ringingCount: state.activeAlerts.length,
-            timerId: timerId,
-            alarmId: alarmId,
-            elapsedMs: elapsedMs,
-        });
+        return Object.assign(Object.assign({}, base), { kind: "ringing", targetSubTab: resolveVisibleSubTab(rawTab, settings), icon: "notifications_active", title: primaryAlert.label.trim() || defaultTitle, subtitle: extra > 0 ? `${statusLabel} · +${extra} more` : statusLabel, primaryText: text, compactText: text, isRinging: true, isActive: true, progress: 1, alertId: primaryAlert.id, alertSourceType: primaryAlert.sourceType, timerId,
+            alarmId,
+            elapsedMs });
     }
     // Tier 2: Shortest running timer
-    const shortestTimer = findShortestRunningTimer(state.timers, effectiveNow);
-    if (shortestTimer) {
-        const timer = shortestTimer.timer;
-        const formattedRemaining = formatTimerDuration(shortestTimer.remainingMs);
-        const extraCount = shortestTimer.runningCount - 1;
-        return Object.assign({}, base, {
-            kind: "timer",
-            targetSubTab: "timer",
-            icon: "hourglass_bottom",
-            title: timer.label.trim() ? timer.label.trim() : "Timer",
-            subtitle: extraCount > 0 ? "Running · +" + String(extraCount) + " more" : "Running",
-            primaryText: formattedRemaining,
-            compactText: formattedRemaining,
-            isActive: true,
-            progress: getTimerProgress(timer, effectiveNow),
-            timerId: timer.id,
-            runningTimerCount: shortestTimer.runningCount,
-            remainingMs: shortestTimer.remainingMs,
-        });
+    const shortest = findShortestRunningTimer(state.timers, now);
+    if (shortest) {
+        const time = formatTimerDuration(shortest.remainingMs);
+        const extra = shortest.runningCount - 1;
+        return Object.assign(Object.assign({}, base), { kind: "timer", targetSubTab: "timer", icon: "hourglass_bottom", title: shortest.timer.label.trim() || "Timer", subtitle: extra > 0 ? `Running · +${extra} more` : "Running", primaryText: time, compactText: time, isActive: true, progress: getTimerProgress(shortest.timer, now), timerId: shortest.timer.id, runningTimerCount: shortest.runningCount, remainingMs: shortest.remainingMs });
     }
     // Tier 3: Active Pomodoro
     if (state.pomodoro.status === "running" || state.pomodoro.status === "ringing") {
-        const remainingMs = getPomodoroRemainingMs(state.pomodoro, effectiveNow);
+        const remainingMs = getPomodoroRemainingMs(state.pomodoro, now);
         const phaseLabel = getPomodoroPhaseLabel(state.pomodoro.phase);
         const sessionNumber = getPomodoroSessionNumber(state.pomodoro, settings);
-        const formattedRemaining = formatTimerDuration(remainingMs);
-        return Object.assign({}, base, {
-            kind: "pomodoro",
-            targetSubTab: resolveVisibleSubTab("pomodoro", settings),
-            icon: "self_improvement",
-            title: phaseLabel,
-            subtitle: "Session " +
-                String(sessionNumber) +
-                " of " +
-                String(settings.pomodoroSessionsPerCycle),
-            primaryText: formattedRemaining,
-            compactText: formattedRemaining,
-            isActive: true,
-            progress: getPomodoroProgress(state.pomodoro, effectiveNow),
-            pomodoroPhase: state.pomodoro.phase,
-            pomodoroPhaseLabel: phaseLabel,
-            pomodoroSessionNumber: sessionNumber,
-            remainingMs: remainingMs,
-        });
+        const time = formatTimerDuration(remainingMs);
+        return Object.assign(Object.assign({}, base), { kind: "pomodoro", targetSubTab: resolveVisibleSubTab("pomodoro", settings), icon: "self_improvement", title: phaseLabel, subtitle: `Session ${sessionNumber} of ${settings.pomodoroSessionsPerCycle}`, primaryText: time, compactText: time, isActive: true, progress: getPomodoroProgress(state.pomodoro, now), pomodoroPhase: state.pomodoro.phase, pomodoroPhaseLabel: phaseLabel, pomodoroSessionNumber: sessionNumber, remainingMs });
     }
     // Tier 4: Running stopwatch
     if (state.stopwatch.running) {
-        const elapsedMs = getStopwatchElapsedMs(state.stopwatch, effectiveNow);
-        const lapCount = state.stopwatch.laps.length;
-        const swSubtitle = lapCount === 0
-            ? "Running"
-            : lapCount === 1
-                ? "Running · 1 lap"
-                : "Running · " + String(lapCount) + " laps";
-        return Object.assign({}, base, {
-            kind: "stopwatch",
-            targetSubTab: "stopwatch",
-            icon: "timer",
-            title: "Stopwatch",
-            subtitle: swSubtitle,
-            primaryText: formatStopwatchDuration(elapsedMs, { precision: "centis" }),
-            compactText: formatStopwatchDuration(elapsedMs, { precision: "seconds" }),
-            isActive: true,
-            stopwatchLapCount: lapCount,
-            elapsedMs: elapsedMs,
-        });
+        const elapsedMs = getStopwatchElapsedMs(state.stopwatch, now);
+        const laps = state.stopwatch.laps.length;
+        return Object.assign(Object.assign({}, base), { kind: "stopwatch", targetSubTab: "stopwatch", icon: "timer", title: "Stopwatch", subtitle: laps === 0 ? "Running" : `Running · ${laps} ${laps === 1 ? "lap" : "laps"}`, primaryText: formatStopwatchDuration(elapsedMs, { precision: "centis" }), compactText: formatStopwatchDuration(elapsedMs, { precision: "seconds" }), isActive: true, elapsedMs });
     }
     // Keep Resume available after pausing from the card, without overriding running work.
     const paused = (options === null || options === void 0 ? void 0 : options.pausedTimerId)
-        ? state.timers.find(timer => timer.id === options.pausedTimerId && timer.status === "paused")
+        ? state.timers.find((t) => t.id === options.pausedTimerId && t.status === "paused")
         : undefined;
     if (paused) {
-        const remainingMs = getTimerRemainingMs(paused, effectiveNow);
+        const remainingMs = getTimerRemainingMs(paused, now);
         const time = formatTimerDuration(remainingMs);
-        return Object.assign(Object.assign({}, base), { kind: "timer", targetSubTab: "timer", icon: "pause", title: paused.label.trim() || "Timer", subtitle: "Paused", isPaused: true, primaryText: time, compactText: time, timerId: paused.id, remainingMs, progress: getTimerProgress(paused, effectiveNow) });
+        return Object.assign(Object.assign({}, base), { kind: "timer", targetSubTab: "timer", icon: "pause", title: paused.label.trim() || "Timer", subtitle: "Paused", isPaused: true, primaryText: time, compactText: time, timerId: paused.id, remainingMs, progress: getTimerProgress(paused, now) });
     }
     // Tier 5: Next upcoming alarm
-    const upcomingAlarm = getNextUpcomingAlarm(state.alarms, effectiveNow);
-    if (upcomingAlarm) {
-        const alarmTarget = new Date(upcomingAlarm.nextRingMs);
-        const alarmTime = formatAlarmTime(alarmTarget.getHours(), alarmTarget.getMinutes(), use24Hour).displayTime;
-        const preview = formatNextRingPreview(upcomingAlarm.alarm, effectiveNow, use24Hour);
-        const alarmTitle = upcomingAlarm.alarm.label.trim()
-            ? upcomingAlarm.alarm.label.trim()
-            : upcomingAlarm.isSnoozed
-                ? "Snoozed Alarm"
-                : "Next Alarm";
-        return Object.assign({}, base, {
-            kind: "alarm",
-            targetSubTab: "alarm",
-            icon: upcomingAlarm.isSnoozed ? "snooze" : "alarm",
-            title: alarmTitle,
-            subtitle: preview ? preview.summary : alarmTime,
-            primaryText: alarmTime,
-            compactText: alarmTime,
-            isActive: upcomingAlarm.isSnoozed,
-            alarmId: upcomingAlarm.alarm.id,
-            alarmIsSnoozed: upcomingAlarm.isSnoozed,
-            nextRingMs: upcomingAlarm.nextRingMs,
-        });
+    const upcoming = getNextUpcomingAlarm(state.alarms, now);
+    if (upcoming) {
+        const target = new Date(upcoming.nextRingMs);
+        const time = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
+        const preview = formatNextRingPreview(upcoming.alarm, now, use24Hour);
+        return Object.assign(Object.assign({}, base), { kind: "alarm", targetSubTab: "alarm", icon: upcoming.isSnoozed ? "snooze" : "alarm", title: upcoming.alarm.label.trim() || (upcoming.isSnoozed ? "Snoozed Alarm" : "Next Alarm"), subtitle: preview ? preview.summary : time, primaryText: time, compactText: time, isActive: upcoming.isSnoozed, alarmId: upcoming.alarm.id, alarmIsSnoozed: upcoming.isSnoozed, nextRingMs: upcoming.nextRingMs });
     }
     // Tier 6: World clocks / Local time fallback
-    return Object.assign({}, base, {
-        kind: "worldClock",
-        targetSubTab: resolveVisibleSubTab("worldClock", settings),
-        icon: worldClocks.length > 0 ? "public" : "schedule",
-        title: worldClocks.length > 0 ? "World Clock" : "Local Time",
-        subtitle: subtitle,
-        primaryText: shortLocalTime,
-        compactText: shortLocalTime,
-    });
+    return Object.assign(Object.assign({}, base), { kind: "worldClock", targetSubTab: resolveVisibleSubTab("worldClock", settings), icon: worldClocks.length > 0 ? "public" : "schedule", title: worldClocks.length > 0 ? "World Clock" : "Local Time", subtitle: localClock.abbr ? `${localClock.dateLabel} · ${localClock.abbr}` : localClock.dateLabel, primaryText: shortLocalTime, compactText: shortLocalTime });
 }
-// Keep the first action aligned with the pill even with concurrent alerts/timers.
 export function quickItems(state, projection, now) {
     const items = [];
     for (const alert of state.activeAlerts) {
@@ -301,8 +142,7 @@ export function quickItems(state, projection, now) {
             primary: { type: "dismissAlert", alertId: alert.id },
         };
         if (alert.sourceType !== "pomodoro") {
-            item.secondary = { type: "handleAlertAction", alertId: alert.id,
-                action: alert.sourceType === "alarm" ? "snooze" : "addMinute" };
+            item.secondary = { type: "handleAlertAction", alertId: alert.id, action: alert.sourceType === "alarm" ? "snooze" : "addMinute" };
         }
         items.push(item);
     }
@@ -316,12 +156,11 @@ export function quickItems(state, projection, now) {
             secondary: { type: "addTimerMinute", id: timer.id },
         });
     }
-    const pomo = state.pomodoro;
-    if (pomo.status === "running" || pomo.status === "paused") {
+    if (state.pomodoro.status === "running" || state.pomodoro.status === "paused") {
         items.push({
-            title: getPomodoroPhaseLabel(pomo.phase),
-            time: formatTimerDuration(getPomodoroRemainingMs(pomo, now)),
-            primary: { type: pomo.status === "running" ? "pomodoroPause" : "pomodoroStart" },
+            title: getPomodoroPhaseLabel(state.pomodoro.phase),
+            time: formatTimerDuration(getPomodoroRemainingMs(state.pomodoro, now)),
+            primary: { type: state.pomodoro.status === "running" ? "pomodoroPause" : "pomodoroStart" },
             secondary: { type: "pomodoroSkip" },
         });
     }
@@ -334,11 +173,11 @@ export function quickItems(state, projection, now) {
             secondary: sw.running ? { type: "stopwatchLap" } : undefined,
         });
     }
-    const index = items.findIndex(({ primary }) => (primary.type === "dismissAlert" && primary.alertId === projection.alertId) ||
+    const idx = items.findIndex(({ primary }) => (primary.type === "dismissAlert" && primary.alertId === projection.alertId) ||
         (primary.type === "pauseTimer" && primary.id === projection.timerId) ||
         (primary.type === "pomodoroPause" && projection.kind === "pomodoro") ||
         (primary.type === "stopwatchPause" && projection.kind === "stopwatch"));
-    if (index > 0)
-        items.unshift(...items.splice(index, 1));
+    if (idx > 0)
+        items.unshift(...items.splice(idx, 1));
     return items;
 }

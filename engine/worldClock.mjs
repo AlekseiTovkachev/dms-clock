@@ -2,607 +2,325 @@ import { WORLD_CLOCK_CATALOG, findCatalogCityById } from "./worldClockCatalog.mj
 export { WORLD_CLOCK_CATALOG, findCatalogCityById } from "./worldClockCatalog.mjs";
 export const LOCAL_TIMEZONE_KEY = "__LOCAL__";
 export const LOCAL_IANA_KEY = "__LOCAL_IANA__";
+export const TIMEZONE_REFRESH_BUCKET_MS = 30 * 60000;
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const SHORT_MONTHS = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-];
-function pad2(n) {
-    const abs = Math.floor(Math.abs(n));
-    return abs < 10 ? "0" + String(abs) : String(abs);
-}
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad2 = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
 function normalizeSearchText(input) {
     const lowered = input.toLowerCase();
-    if (typeof lowered.normalize === "function") {
-        return lowered.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    }
-    return lowered;
+    return typeof lowered.normalize === "function" ? lowered.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : lowered;
 }
 export function formatUtcOffset(offsetMinutes) {
-    const normalized = offsetMinutes === 0 ? 0 : Math.round(offsetMinutes);
-    const sign = normalized >= 0 ? "+" : "-";
-    const abs = Math.abs(normalized);
-    const hours = Math.floor(abs / 60);
-    const mins = abs % 60;
-    if (mins === 0) {
-        return "UTC" + sign + String(hours);
-    }
-    return "UTC" + sign + String(hours) + ":" + pad2(mins);
+    const n = offsetMinutes === 0 ? 0 : Math.round(offsetMinutes);
+    const sign = n >= 0 ? "+" : "-";
+    const abs = Math.abs(n);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return m === 0 ? `UTC${sign}${h}` : `UTC${sign}${h}:${pad2(m)}`;
 }
 function buildOffsetSearchTokens(offsetMinutes) {
-    const normalized = offsetMinutes === 0 ? 0 : Math.round(offsetMinutes);
-    const sign = normalized >= 0 ? "+" : "-";
-    const abs = Math.abs(normalized);
-    const hours = Math.floor(abs / 60);
-    const mins = abs % 60;
-    const hStr = String(hours);
-    const hhStr = pad2(hours);
-    const mmStr = pad2(mins);
+    const n = offsetMinutes === 0 ? 0 : Math.round(offsetMinutes);
+    const sign = n >= 0 ? "+" : "-";
+    const abs = Math.abs(n);
+    const h = String(Math.floor(abs / 60));
+    const hh = pad2(Math.floor(abs / 60));
+    const mm = pad2(abs % 60);
     const tokens = [
-        "utc" + sign + hStr + ":" + mmStr,
-        "utc" + sign + hhStr + ":" + mmStr,
-        "utc" + sign + hhStr + mmStr,
-        "gmt" + sign + hStr + ":" + mmStr,
-        "gmt" + sign + hhStr + ":" + mmStr,
-        sign + hStr + ":" + mmStr,
-        sign + hhStr + ":" + mmStr,
-        sign + hhStr + mmStr,
+        `utc${sign}${h}:${mm}`, `utc${sign}${hh}:${mm}`, `utc${sign}${hh}${mm}`,
+        `gmt${sign}${h}:${mm}`, `gmt${sign}${hh}:${mm}`,
+        `${sign}${h}:${mm}`, `${sign}${hh}:${mm}`, `${sign}${hh}${mm}`,
     ];
-    if (mins === 0) {
-        tokens.push("utc" + sign + hStr, "utc" + sign + hhStr, "gmt" + sign + hStr, "gmt" + sign + hhStr, sign + hStr, sign + hhStr);
+    if (abs % 60 === 0) {
+        tokens.push(`utc${sign}${h}`, `utc${sign}${hh}`, `gmt${sign}${h}`, `gmt${sign}${hh}`, `${sign}${h}`, `${sign}${hh}`);
     }
-    if (normalized === 0) {
+    if (n === 0)
         tokens.push("utc", "gmt", "utc0", "gmt0", "utc+0", "utc-0");
-    }
     return tokens;
 }
 let cachedIndex = null;
 function getSearchIndex() {
-    if (cachedIndex) {
+    if (cachedIndex)
         return cachedIndex;
-    }
-    cachedIndex = WORLD_CLOCK_CATALOG.map((entry, idx) => {
+    cachedIndex = WORLD_CLOCK_CATALOG.map((entry, index) => {
+        var _a;
         const ianaNorm = normalizeSearchText(entry.iana);
-        const aliasesNorm = [];
-        if (entry.aliases) {
-            for (let i = 0; i < entry.aliases.length; i++) {
-                const alias = entry.aliases[i];
-                if (alias) {
-                    aliasesNorm.push(normalizeSearchText(alias));
-                }
-            }
-        }
         return {
-            entry: entry,
-            index: idx,
+            entry,
+            index,
             cityNorm: normalizeSearchText(entry.city),
             countryNorm: normalizeSearchText(entry.country),
-            ianaNorm: ianaNorm,
+            ianaNorm,
             ianaSpaced: ianaNorm.replace(/[/_-]+/g, " "),
-            aliasesNorm: aliasesNorm,
+            aliasesNorm: ((_a = entry.aliases) !== null && _a !== void 0 ? _a : []).map(normalizeSearchText),
             offsetTokens: buildOffsetSearchTokens(entry.standardOffsetMinutes),
         };
     });
     return cachedIndex;
 }
-function scoreTokenAgainstEntry(token, item) {
-    if (item.cityNorm === token) {
+function scoreToken(tok, item) {
+    if (item.cityNorm === tok)
         return 100;
-    }
-    if (item.cityNorm.indexOf(token) === 0) {
+    if (item.cityNorm.startsWith(tok))
         return 85;
-    }
-    if (item.cityNorm.indexOf(token) !== -1) {
+    if (item.cityNorm.includes(tok))
         return 65;
-    }
-    for (let i = 0; i < item.aliasesNorm.length; i++) {
-        const alias = item.aliasesNorm[i];
-        if (alias === token) {
+    for (const alias of item.aliasesNorm) {
+        if (alias === tok)
             return 60;
-        }
-        if (alias && alias.indexOf(token) === 0) {
+        if (alias.startsWith(tok))
             return 50;
-        }
-        if (alias && alias.indexOf(token) !== -1) {
+        if (alias.includes(tok))
             return 40;
-        }
     }
-    if (item.countryNorm === token) {
+    if (item.countryNorm === tok)
         return 55;
-    }
-    if (item.countryNorm.indexOf(token) === 0) {
+    if (item.countryNorm.startsWith(tok))
         return 45;
-    }
-    if (item.countryNorm.indexOf(token) !== -1) {
+    if (item.countryNorm.includes(tok))
         return 35;
-    }
-    if (item.ianaNorm === token || item.ianaNorm.indexOf(token) !== -1 || item.ianaSpaced.indexOf(token) !== -1) {
+    if (item.ianaNorm === tok || item.ianaNorm.includes(tok) || item.ianaSpaced.includes(tok))
         return 30;
-    }
-    for (let i = 0; i < item.offsetTokens.length; i++) {
-        const offsetTok = item.offsetTokens[i];
-        if (offsetTok === token) {
+    for (const ot of item.offsetTokens) {
+        if (ot === tok)
             return 48;
-        }
-        if (offsetTok && offsetTok.indexOf(token) === 0) {
+        if (ot.startsWith(tok))
             return 25;
-        }
     }
     return 0;
 }
 export function searchWorldClockCatalog(query, options) {
-    const limit = options && typeof options.limit === "number" && isFinite(options.limit) && options.limit > 0
+    const limit = typeof (options === null || options === void 0 ? void 0 : options.limit) === "number" && isFinite(options.limit) && options.limit > 0
         ? Math.floor(options.limit)
         : 50;
-    const index = getSearchIndex();
-    const normalizedQuery = normalizeSearchText(typeof query === "string" ? query.trim() : "");
-    if (!normalizedQuery) {
+    const normalized = normalizeSearchText(typeof query === "string" ? query.trim() : "");
+    if (!normalized)
         return WORLD_CLOCK_CATALOG.slice(0, limit);
-    }
-    const rawTokens = normalizedQuery.split(/\s+/);
-    const tokens = [];
-    for (let i = 0; i < rawTokens.length; i++) {
-        const tok = rawTokens[i];
-        if (tok) {
-            tokens.push(tok);
-        }
-    }
-    if (tokens.length === 0) {
+    const tokens = normalized.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0)
         return WORLD_CLOCK_CATALOG.slice(0, limit);
-    }
     const scored = [];
-    for (let i = 0; i < index.length; i++) {
-        const item = index[i];
-        if (!item) {
-            continue;
-        }
-        let totalScore = 0;
-        let allMatched = true;
-        for (let t = 0; t < tokens.length; t++) {
-            const tok = tokens[t];
-            if (!tok) {
-                continue;
-            }
-            const tokenScore = scoreTokenAgainstEntry(tok, item);
-            if (tokenScore <= 0) {
-                allMatched = false;
+    for (const item of getSearchIndex()) {
+        let total = 0;
+        let matched = true;
+        for (const tok of tokens) {
+            const s = scoreToken(tok, item);
+            if (s <= 0) {
+                matched = false;
                 break;
             }
-            totalScore += tokenScore;
+            total += s;
         }
-        if (!allMatched) {
+        if (!matched)
             continue;
-        }
-        // Bonus for full-query match on city name (e.g. "new york", "sao paulo")
-        if (item.cityNorm === normalizedQuery) {
-            totalScore += 150;
-        }
-        else if (item.cityNorm.indexOf(normalizedQuery) === 0) {
-            totalScore += 90;
-        }
-        else if (item.cityNorm.indexOf(normalizedQuery) !== -1) {
-            totalScore += 40;
-        }
-        scored.push({
-            entry: item.entry,
-            score: totalScore,
-            index: item.index,
-        });
+        if (item.cityNorm === normalized)
+            total += 150;
+        else if (item.cityNorm.startsWith(normalized))
+            total += 90;
+        else if (item.cityNorm.includes(normalized))
+            total += 40;
+        scored.push({ entry: item.entry, score: total, index: item.index });
     }
-    scored.sort((a, b) => {
-        if (b.score !== a.score) {
-            return b.score - a.score;
-        }
-        return a.index - b.index;
-    });
-    const results = [];
-    const count = Math.min(limit, scored.length);
-    for (let i = 0; i < count; i++) {
-        const item = scored[i];
-        if (item) {
-            results.push(item.entry);
-        }
-    }
-    return results;
+    return scored
+        .sort((a, b) => b.score - a.score || a.index - b.index)
+        .slice(0, limit)
+        .map((s) => s.entry);
 }
-export function isValidIanaTimezone(iana) {
-    if (typeof iana !== "string" || iana.length === 0 || iana.length > 100) {
-        return false;
-    }
-    if (iana.indexOf("..") !== -1 || iana.charAt(0) === "/" || iana.charAt(iana.length - 1) === "/") {
-        return false;
-    }
-    return /^[A-Za-z0-9_+\-/]+$/.test(iana);
-}
+export const isValidIanaTimezone = (iana) => typeof iana === "string" && iana.length > 0 && iana.length <= 100 &&
+    !iana.includes("..") && !iana.startsWith("/") && !iana.endsWith("/") &&
+    /^[A-Za-z0-9_+\-/]+$/.test(iana);
 export function parseUtcOffsetString(raw) {
-    if (typeof raw !== "string") {
+    if (typeof raw !== "string")
         return null;
-    }
-    const trimmed = raw.trim();
-    const match = /^([+-])(\d{2}):?(\d{2})$/.exec(trimmed);
-    if (!match) {
+    const m = /^([+-])(\d{2}):?(\d{2})$/.exec(raw.trim());
+    if (!m)
         return null;
-    }
-    const sign = match[1] === "-" ? -1 : 1;
-    const hours = parseInt(match[2] || "", 10);
-    const mins = parseInt(match[3] || "", 10);
-    if (!isFinite(hours) || !isFinite(mins) || hours > 14 || mins > 59) {
+    const hours = parseInt(m[2], 10);
+    const mins = parseInt(m[3], 10);
+    if (!isFinite(hours) || !isFinite(mins) || hours > 14 || mins > 59)
         return null;
-    }
-    const total = sign * (hours * 60 + mins);
-    if (total < -720 || total > 840) {
-        return null;
-    }
-    return total === 0 ? 0 : total;
+    const total = (m[1] === "-" ? -1 : 1) * (hours * 60 + mins);
+    return total >= -720 && total <= 840 ? (total === 0 ? 0 : total) : null;
 }
 export function parseBatchedTimezoneOutput(stdout) {
     const result = {};
-    if (typeof stdout !== "string" || !stdout) {
+    if (typeof stdout !== "string" || !stdout)
         return result;
-    }
-    const lines = stdout.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!line) {
-            continue;
-        }
+    for (const line of stdout.split(/\r?\n/)) {
         const tabIdx = line.indexOf("\t");
-        if (tabIdx <= 0) {
+        if (tabIdx <= 0)
             continue;
-        }
         const key = line.slice(0, tabIdx).trim();
         const rest = line.slice(tabIdx + 1).trim();
-        if (!key || !rest) {
+        if (!key || !rest || key === LOCAL_IANA_KEY || (key !== LOCAL_TIMEZONE_KEY && !isValidIanaTimezone(key)))
             continue;
-        }
-        if (key !== LOCAL_TIMEZONE_KEY && !isValidIanaTimezone(key)) {
-            continue;
-        }
-        if (key === LOCAL_IANA_KEY) {
-            continue;
-        }
         const spaceIdx = rest.indexOf(" ");
-        const rawOffset = spaceIdx === -1 ? rest : rest.slice(0, spaceIdx);
-        const abbr = spaceIdx === -1 ? "" : rest.slice(spaceIdx + 1).trim();
-        const offsetMinutes = parseUtcOffsetString(rawOffset);
-        if (offsetMinutes === null) {
+        const offsetMinutes = parseUtcOffsetString(spaceIdx === -1 ? rest : rest.slice(0, spaceIdx));
+        if (offsetMinutes === null)
             continue;
-        }
-        result[key] = {
-            offsetMinutes: offsetMinutes,
-            abbr: abbr,
-        };
+        result[key] = { offsetMinutes, abbr: spaceIdx === -1 ? "" : rest.slice(spaceIdx + 1).trim() };
     }
     return result;
 }
+export function parseLocalIanaFromTimezoneOutput(stdout) {
+    if (typeof stdout !== "string" || !stdout)
+        return "";
+    const prefix = LOCAL_IANA_KEY + "\t";
+    for (const line of stdout.split(/\r?\n/)) {
+        if (!line.startsWith(prefix))
+            continue;
+        const raw = line.slice(prefix.length).trim().replace(/^:/, "");
+        if (isValidIanaTimezone(raw))
+            return raw;
+    }
+    return "";
+}
 export function formatRelativeOffset(deltaMinutes) {
-    const normalized = deltaMinutes === 0 ? 0 : Math.round(deltaMinutes);
-    if (normalized === 0) {
+    const n = deltaMinutes === 0 ? 0 : Math.round(deltaMinutes);
+    if (n === 0)
         return "Same time";
-    }
-    const sign = normalized > 0 ? "+" : "-";
-    const abs = Math.abs(normalized);
-    const hours = Math.floor(abs / 60);
-    const mins = abs % 60;
-    if (hours > 0 && mins > 0) {
-        return sign + String(hours) + "h " + String(mins) + "m";
-    }
-    if (hours > 0) {
-        return sign + String(hours) + "h";
-    }
-    return sign + String(mins) + "m";
+    const sign = n > 0 ? "+" : "-";
+    const abs = Math.abs(n);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return h > 0 && m > 0 ? `${sign}${h}h ${m}m` : h > 0 ? `${sign}${h}h` : `${sign}${m}m`;
 }
-export function formatDayDelta(dayDelta) {
-    if (dayDelta === 0) {
-        return "Today";
-    }
-    if (dayDelta === 1) {
-        return "Tomorrow";
-    }
-    if (dayDelta === -1) {
-        return "Yesterday";
-    }
-    if (dayDelta > 1) {
-        return "+" + String(dayDelta) + " days";
-    }
-    return String(dayDelta) + " days";
-}
-export function resolveUse24HourClock(override, systemUse24HourClock) {
-    if (override === "24h") {
-        return true;
-    }
-    if (override === "12h") {
-        return false;
-    }
-    return systemUse24HourClock === true;
-}
+export const formatDayDelta = (d) => d === 0 ? "Today" : d === 1 ? "Tomorrow" : d === -1 ? "Yesterday" : d > 1 ? `+${d} days` : `${d} days`;
+export const resolveUse24HourClock = (override, systemUse24Hour) => override === "24h" ? true : override === "12h" ? false : systemUse24Hour === true;
 function getShiftedParts(nowMs, offsetMinutes) {
-    const shifted = new Date(nowMs + offsetMinutes * 60000);
-    const year = shifted.getUTCFullYear();
-    const month = shifted.getUTCMonth();
-    const day = shifted.getUTCDate();
-    const dayNumber = Math.floor(Date.UTC(year, month, day) / 86400000);
+    const s = new Date(nowMs + offsetMinutes * 60000);
+    const year = s.getUTCFullYear();
+    const month = s.getUTCMonth();
+    const day = s.getUTCDate();
     return {
-        year: year,
-        month: month,
-        day: day,
-        dayOfWeek: shifted.getUTCDay(),
-        hours: shifted.getUTCHours(),
-        minutes: shifted.getUTCMinutes(),
-        seconds: shifted.getUTCSeconds(),
-        dayNumber: dayNumber,
+        dayOfWeek: s.getUTCDay(),
+        month,
+        day,
+        hours: s.getUTCHours(),
+        minutes: s.getUTCMinutes(),
+        seconds: s.getUTCSeconds(),
+        dayNumber: Math.floor(Date.UTC(year, month, day) / 86400000),
     };
 }
 function formatClockParts(hours, minutes, seconds, use24Hour, includeSeconds) {
-    const mm = pad2(minutes);
-    const ss = pad2(seconds);
+    const tail = includeSeconds ? `:${pad2(minutes)}:${pad2(seconds)}` : `:${pad2(minutes)}`;
     if (use24Hour) {
-        const hh = pad2(hours);
-        const digits = includeSeconds ? hh + ":" + mm + ":" + ss : hh + ":" + mm;
-        return {
-            timeDigits: digits,
-            period: "",
-            displayTime: digits,
-        };
+        const digits = pad2(hours) + tail;
+        return { timeDigits: digits, period: "", displayTime: digits };
     }
     const period = hours >= 12 ? "PM" : "AM";
-    const hour12 = hours % 12 === 0 ? 12 : hours % 12;
-    const digits = includeSeconds
-        ? String(hour12) + ":" + mm + ":" + ss
-        : String(hour12) + ":" + mm;
-    return {
-        timeDigits: digits,
-        period: period,
-        displayTime: digits + " " + period,
-    };
+    const digits = String(hours % 12 || 12) + tail;
+    return { timeDigits: digits, period, displayTime: `${digits} ${period}` };
 }
 export function findCityCoordinates(id, iana) {
+    const check = (e) => e && typeof e.lat === "number" && isFinite(e.lat) && typeof e.lon === "number" && isFinite(e.lon)
+        ? { lat: e.lat, lon: e.lon }
+        : null;
     if (typeof id === "string" && id.trim()) {
-        const byId = findCatalogCityById(id.trim());
-        if (byId &&
-            typeof byId.lat === "number" &&
-            isFinite(byId.lat) &&
-            typeof byId.lon === "number" &&
-            isFinite(byId.lon)) {
-            return { lat: byId.lat, lon: byId.lon };
-        }
+        const byId = check(findCatalogCityById(id.trim()));
+        if (byId)
+            return byId;
     }
     if (typeof iana === "string" && iana.trim()) {
-        const targetIana = iana.trim();
-        for (let i = 0; i < WORLD_CLOCK_CATALOG.length; i++) {
-            const entry = WORLD_CLOCK_CATALOG[i];
-            if (entry &&
-                entry.iana === targetIana &&
-                typeof entry.lat === "number" &&
-                isFinite(entry.lat) &&
-                typeof entry.lon === "number" &&
-                isFinite(entry.lon)) {
-                return { lat: entry.lat, lon: entry.lon };
-            }
-        }
+        const target = iana.trim();
+        return check(WORLD_CLOCK_CATALOG.find((e) => e.iana === target && typeof e.lat === "number"));
     }
     return null;
 }
-function findFallbackOffsetMinutes(city) {
-    const byId = findCatalogCityById(city.id);
-    if (byId) {
-        return byId.standardOffsetMinutes;
-    }
-    for (let i = 0; i < WORLD_CLOCK_CATALOG.length; i++) {
-        const entry = WORLD_CLOCK_CATALOG[i];
-        if (entry && entry.iana === city.iana) {
-            return entry.standardOffsetMinutes;
-        }
-    }
-    return 0;
-}
-export function getLocalOffsetMinutes(nowMs) {
+const findFallbackOffset = (city) => {
+    var _a, _b, _c, _d;
+    return (_d = (_b = (_a = findCatalogCityById(city.id)) === null || _a === void 0 ? void 0 : _a.standardOffsetMinutes) !== null && _b !== void 0 ? _b : (_c = WORLD_CLOCK_CATALOG.find((e) => e.iana === city.iana)) === null || _c === void 0 ? void 0 : _c.standardOffsetMinutes) !== null && _d !== void 0 ? _d : 0;
+};
+export const getLocalOffsetMinutes = (nowMs) => {
     const offset = -new Date(nowMs).getTimezoneOffset();
     return offset === 0 ? 0 : offset;
-}
+};
 export function computeLocalClockDisplay(nowMs, localOffsetMinutes, localAbbr, use24Hour) {
-    const effectiveOffset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
-        ? localOffsetMinutes === 0
-            ? 0
-            : Math.round(localOffsetMinutes)
+    const offset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
+        ? (localOffsetMinutes === 0 ? 0 : Math.round(localOffsetMinutes))
         : getLocalOffsetMinutes(nowMs);
-    const parts = getShiftedParts(nowMs, effectiveOffset);
+    const parts = getShiftedParts(nowMs, offset);
     const formatted = formatClockParts(parts.hours, parts.minutes, parts.seconds, use24Hour, true);
-    const weekday = SHORT_WEEKDAYS[parts.dayOfWeek] || "";
-    const month = SHORT_MONTHS[parts.month] || "";
-    const dateLabel = weekday + ", " + month + " " + String(parts.day);
-    const utcOffsetLabel = formatUtcOffset(effectiveOffset);
-    return {
-        timeDigits: formatted.timeDigits,
-        period: formatted.period,
-        displayTime: formatted.displayTime,
-        dateLabel: dateLabel,
-        utcOffsetLabel: utcOffsetLabel,
-        abbr: typeof localAbbr === "string" && localAbbr.trim() ? localAbbr.trim() : utcOffsetLabel,
-        offsetMinutes: effectiveOffset,
-    };
+    const utcOffsetLabel = formatUtcOffset(offset);
+    return Object.assign(Object.assign({}, formatted), { dateLabel: `${SHORT_WEEKDAYS[parts.dayOfWeek] || ""}, ${SHORT_MONTHS[parts.month] || ""} ${parts.day}`, utcOffsetLabel, abbr: typeof localAbbr === "string" && localAbbr.trim() ? localAbbr.trim() : utcOffsetLabel, offsetMinutes: offset });
 }
 export function computeWorldClockDisplay(city, nowMs, localOffsetMinutes, use24Hour) {
-    const effectiveLocalOffset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
-        ? localOffsetMinutes === 0
-            ? 0
-            : Math.round(localOffsetMinutes)
+    const localOffset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
+        ? (localOffsetMinutes === 0 ? 0 : Math.round(localOffsetMinutes))
         : getLocalOffsetMinutes(nowMs);
-    const hasResolvedOffset = typeof city.offsetMinutes === "number" && isFinite(city.offsetMinutes);
-    const resolvedOffset = hasResolvedOffset
-        ? city.offsetMinutes === 0
-            ? 0
-            : Math.round(city.offsetMinutes)
-        : findFallbackOffsetMinutes(city);
-    const localParts = getShiftedParts(nowMs, effectiveLocalOffset);
+    const hasResolved = typeof city.offsetMinutes === "number" && isFinite(city.offsetMinutes);
+    const resolvedOffset = hasResolved ? (city.offsetMinutes === 0 ? 0 : Math.round(city.offsetMinutes)) : findFallbackOffset(city);
+    const localParts = getShiftedParts(nowMs, localOffset);
     const cityParts = getShiftedParts(nowMs, resolvedOffset);
     const dayDelta = cityParts.dayNumber - localParts.dayNumber;
-    const relativeOffsetMinutes = resolvedOffset - effectiveLocalOffset;
+    const relativeOffsetMinutes = resolvedOffset - localOffset;
     const formatted = formatClockParts(cityParts.hours, cityParts.minutes, cityParts.seconds, use24Hour, false);
     const utcOffsetLabel = formatUtcOffset(resolvedOffset);
-    const abbr = typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel;
     const coords = findCityCoordinates(city.id, city.iana);
-    return {
-        id: city.id,
-        city: city.city,
-        country: city.country,
-        iana: city.iana,
-        timeDigits: formatted.timeDigits,
-        period: formatted.period,
-        displayTime: formatted.displayTime,
-        dayDelta: dayDelta,
-        dayDeltaLabel: formatDayDelta(dayDelta),
-        relativeOffsetMinutes: relativeOffsetMinutes,
-        relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes),
-        utcOffsetLabel: utcOffsetLabel,
-        abbr: abbr,
-        resolvedOffsetMinutes: resolvedOffset,
-        isFallbackOffset: !hasResolvedOffset,
-        lat: coords ? coords.lat : null,
-        lon: coords ? coords.lon : null,
-    };
+    return Object.assign(Object.assign({ id: city.id, city: city.city, country: city.country, iana: city.iana }, formatted), { dayDelta, dayDeltaLabel: formatDayDelta(dayDelta), relativeOffsetMinutes, relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes), utcOffsetLabel, abbr: typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel, resolvedOffsetMinutes: resolvedOffset, isFallbackOffset: !hasResolved, lat: coords ? coords.lat : null, lon: coords ? coords.lon : null });
 }
-// 30-minute buckets (:00 and :30 UTC) catch all hourly and half-hour DST transitions
-// (e.g. Newfoundland UTC-3:30 and Lord Howe Island UTC+10:30) without per-second polling.
-export const TIMEZONE_REFRESH_BUCKET_MS = 30 * 60 * 1000;
-export function getTimezoneRefreshBucket(nowMs) {
-    return Math.floor(nowMs / TIMEZONE_REFRESH_BUCKET_MS);
-}
-export function collectUniqueIanas(worldClocks) {
-    const unique = [];
-    for (let i = 0; i < worldClocks.length; i++) {
-        const city = worldClocks[i];
-        if (city && isValidIanaTimezone(city.iana) && unique.indexOf(city.iana) === -1) {
-            unique.push(city.iana);
-        }
-    }
-    return unique;
-}
-function makeCitySlug(city, iana) {
-    const raw = (city + "-" + iana)
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-    return raw || "city";
-}
+export const getTimezoneRefreshBucket = (nowMs) => Math.floor(nowMs / TIMEZONE_REFRESH_BUCKET_MS);
+export const collectUniqueIanas = (worldClocks) => Array.from(new Set(worldClocks.map((c) => c.iana).filter(isValidIanaTimezone)));
+const makeCitySlug = (city, iana) => `${city}-${iana}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "city";
 export function addWorldClockCity(worldClocks, catalogId, input) {
-    let id = "";
-    let city = "";
-    let country = "";
-    let iana = "";
-    let offsetMinutes = null;
-    let abbr = "";
+    let next;
     if (typeof catalogId === "string" && catalogId.trim()) {
         const entry = findCatalogCityById(catalogId.trim());
-        if (!entry) {
+        if (!entry)
             return false;
-        }
-        id = entry.id;
-        city = entry.city;
-        country = entry.country;
-        iana = entry.iana;
-        offsetMinutes = null;
-        abbr = "";
+        next = { id: entry.id, city: entry.city, country: entry.country, iana: entry.iana, offsetMinutes: null, abbr: "" };
     }
     else if (input && typeof input.city === "string" && typeof input.iana === "string") {
-        city = input.city.trim();
-        country = typeof input.country === "string" ? input.country.trim() : "";
-        iana = input.iana.trim();
-        if (!city || !isValidIanaTimezone(iana)) {
+        const city = input.city.trim();
+        const iana = input.iana.trim();
+        if (!city || !isValidIanaTimezone(iana))
             return false;
-        }
-        id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : makeCitySlug(city, iana);
-        offsetMinutes =
-            typeof input.offsetMinutes === "number" && isFinite(input.offsetMinutes)
-                ? Math.round(input.offsetMinutes)
-                : null;
-        abbr = typeof input.abbr === "string" ? input.abbr.trim() : "";
+        next = {
+            id: typeof input.id === "string" && input.id.trim() ? input.id.trim() : makeCitySlug(city, iana),
+            city,
+            country: typeof input.country === "string" ? input.country.trim() : "",
+            iana,
+            offsetMinutes: typeof input.offsetMinutes === "number" && isFinite(input.offsetMinutes) ? Math.round(input.offsetMinutes) : null,
+            abbr: typeof input.abbr === "string" ? input.abbr.trim() : "",
+        };
     }
     else {
         return false;
     }
-    const cityLower = city.toLowerCase();
-    for (let i = 0; i < worldClocks.length; i++) {
-        const existing = worldClocks[i];
-        if (!existing) {
-            continue;
-        }
-        if (existing.id === id) {
-            return false;
-        }
-        if (existing.iana === iana && existing.city.toLowerCase() === cityLower) {
-            return false;
-        }
-    }
-    worldClocks.push({
-        id: id,
-        city: city,
-        country: country,
-        iana: iana,
-        offsetMinutes: offsetMinutes,
-        abbr: abbr,
-    });
+    const lower = next.city.toLowerCase();
+    if (worldClocks.some((c) => c.id === next.id || (c.iana === next.iana && c.city.toLowerCase() === lower)))
+        return false;
+    worldClocks.push(next);
     return true;
 }
 export function removeWorldClockCity(worldClocks, id) {
-    if (typeof id !== "string" || !id) {
+    if (typeof id !== "string" || !id)
         return false;
-    }
-    for (let i = 0; i < worldClocks.length; i++) {
-        const item = worldClocks[i];
-        if (item && item.id === id) {
-            worldClocks.splice(i, 1);
-            return true;
-        }
-    }
-    return false;
+    const idx = worldClocks.findIndex((c) => c.id === id);
+    if (idx === -1)
+        return false;
+    worldClocks.splice(idx, 1);
+    return true;
 }
 export function reorderWorldClockCities(worldClocks, fromIndex, toIndex) {
-    if (typeof fromIndex !== "number" ||
-        typeof toIndex !== "number" ||
-        !isFinite(fromIndex) ||
-        !isFinite(toIndex)) {
+    if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex))
+        return false;
+    if (fromIndex < 0 || fromIndex >= worldClocks.length || toIndex < 0 || toIndex >= worldClocks.length || fromIndex === toIndex) {
         return false;
     }
-    const from = Math.floor(fromIndex);
-    const to = Math.floor(toIndex);
-    if (from !== fromIndex || to !== toIndex) {
+    const [moved] = worldClocks.splice(fromIndex, 1);
+    if (!moved)
         return false;
-    }
-    if (from < 0 || from >= worldClocks.length || to < 0 || to >= worldClocks.length || from === to) {
-        return false;
-    }
-    const moved = worldClocks.splice(from, 1)[0];
-    if (!moved) {
-        return false;
-    }
-    worldClocks.splice(to, 0, moved);
+    worldClocks.splice(toIndex, 0, moved);
     return true;
 }
 export function applyWorldClockOffsets(worldClocks, offsets) {
-    if (!offsets || typeof offsets !== "object") {
+    if (!offsets || typeof offsets !== "object")
         return false;
-    }
     let changed = false;
-    for (let i = 0; i < worldClocks.length; i++) {
-        const city = worldClocks[i];
-        if (!city) {
-            continue;
-        }
+    for (const city of worldClocks) {
         const info = offsets[city.iana];
-        if (!info || typeof info.offsetMinutes !== "number" || !isFinite(info.offsetMinutes)) {
+        if (!info || typeof info.offsetMinutes !== "number" || !isFinite(info.offsetMinutes))
             continue;
-        }
         const nextOffset = info.offsetMinutes === 0 ? 0 : Math.round(info.offsetMinutes);
         const nextAbbr = typeof info.abbr === "string" ? info.abbr.trim() : "";
         if (city.offsetMinutes !== nextOffset || city.abbr !== nextAbbr) {
@@ -613,39 +331,12 @@ export function applyWorldClockOffsets(worldClocks, offsets) {
     }
     return changed;
 }
-export function parseLocalIanaFromTimezoneOutput(stdout) {
-    if (typeof stdout !== "string" || !stdout) {
-        return "";
-    }
-    const lines = stdout.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!line || line.indexOf(LOCAL_IANA_KEY + "\t") !== 0) {
-            continue;
-        }
-        const raw = line.slice(LOCAL_IANA_KEY.length + 1).trim().replace(/^:/, "");
-        if (isValidIanaTimezone(raw)) {
-            return raw;
-        }
-    }
-    return "";
-}
 export function buildBatchedTimezoneCommand(ianas) {
-    const safeIanas = [];
-    for (let i = 0; i < ianas.length; i++) {
-        const tz = ianas[i];
-        if (tz && isValidIanaTimezone(tz) && safeIanas.indexOf(tz) === -1) {
-            safeIanas.push(tz);
-        }
-    }
-    const script = 'printf "' +
-        LOCAL_TIMEZONE_KEY +
-        '\\t%s\\n" "$(date "+%z %Z" 2>/dev/null)"; ' +
-        'local_tz="${TZ:-}"; ' +
-        'if [ -z "$local_tz" ]; then local_tz="$(readlink -f /etc/localtime 2>/dev/null | sed -n \'s|.*/zoneinfo/||p\')"; fi; ' +
-        'if [ -n "$local_tz" ]; then printf "' +
-        LOCAL_IANA_KEY +
-        '\\t%s\\n" "$local_tz"; fi; ' +
-        'for tz in "$@"; do printf "%s\\t%s\\n" "$tz" "$(TZ="$tz" date "+%z %Z" 2>/dev/null)"; done';
-    return ["sh", "-c", script, "_"].concat(safeIanas);
+    const safeIanas = Array.from(new Set(ianas.filter(isValidIanaTimezone)));
+    const script = `printf "${LOCAL_TIMEZONE_KEY}\\t%s\\n" "$(date "+%z %Z" 2>/dev/null)"; ` +
+        `local_tz="\${TZ:-}"; ` +
+        `if [ -z "$local_tz" ]; then local_tz="$(readlink -f /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')"; fi; ` +
+        `if [ -n "$local_tz" ]; then printf "${LOCAL_IANA_KEY}\\t%s\\n" "$local_tz"; fi; ` +
+        `for tz in "$@"; do printf "%s\\t%s\\n" "$tz" "$(TZ="$tz" date "+%z %Z" 2>/dev/null)"; done`;
+    return ["sh", "-c", script, "_", ...safeIanas];
 }

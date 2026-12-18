@@ -71,17 +71,17 @@ Item {
             return false;
         switch (event.key) {
         case Qt.Key_Space:
-            daemon.pomodoroToggle();
+            daemon.dispatch({ type: "pomodoroToggle" });
             return true;
         case Qt.Key_R:
             if (root.canResetPhase) {
-                daemon.pomodoroReset(false);
+                daemon.dispatch({ type: "pomodoroReset" });
                 return true;
             }
             return false;
         case Qt.Key_S:
         case Qt.Key_N:
-            daemon.pomodoroSkip();
+            daemon.dispatch({ type: "pomodoroSkip" });
             return true;
         }
         return false;
@@ -212,7 +212,7 @@ Item {
                         iconName: "restart_alt"
                         tooltipText: I18n.trFor("dmsClock", "Reset phase")
                         buttonSize: primary.height
-                        onClicked: root.daemon?.pomodoroReset(false)
+                        onClicked: root.daemon?.dispatch({ type: "pomodoroReset" })
                     }
 
                     StyledText {
@@ -235,7 +235,7 @@ Item {
                         danger: root.isRinging
                         buttonHeight: 44
                         enabled: !!root.daemon
-                        onClicked: root.daemon?.pomodoroToggle()
+                        onClicked: root.daemon?.dispatch({ type: "pomodoroToggle" })
                     }
 
                     DActionButton {
@@ -246,7 +246,7 @@ Item {
                         tooltipText: I18n.trFor("dmsClock", "Skip phase")
                         buttonSize: primary.height
                         enabled: !!root.daemon
-                        onClicked: root.daemon?.pomodoroSkip()
+                        onClicked: root.daemon?.dispatch({ type: "pomodoroSkip" })
                     }
                 }
             }
@@ -280,7 +280,7 @@ Item {
                 anchors.top: parent.top
                 iconName: "replay"
                 tooltipText: I18n.trFor("dmsClock", "Reset cycle")
-                onClicked: root.daemon?.pomodoroReset(true)
+                onClicked: root.daemon?.dispatch({ type: "pomodoroReset", resetCycle: true })
             }
         }
     }

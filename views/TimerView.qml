@@ -3,6 +3,8 @@ import QtQuick.Layouts
 import qs.Common
 import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
+import "../components"
+import "../engine/engine.mjs" as ClockEngineMod
 
 Item {
     id: root
@@ -10,34 +12,28 @@ Item {
     property var daemon: null
     property bool live: false
 
-    readonly property var timers: daemon ? (daemon.timers || []) : []
-    readonly property var presets: daemon ? (daemon.timerPresets || []) : []
-    readonly property int revision: daemon ? daemon.stateRevision : 0
+    readonly property var timers: daemon?.timers ?? []
+    readonly property var presets: daemon?.timerPresets ?? []
+    readonly property int revision: daemon?.stateRevision ?? 0
     readonly property real nowMs: daemon ? daemon.nowMs : Date.now()
-    readonly property bool overtimeEnabled: daemon && daemon.settings ? daemon.settings.timerOvertimeEnabled !== false : true
+    readonly property bool overtimeEnabled: daemon?.settings?.timerOvertimeEnabled !== false
 
     property bool addingTimer: false
     readonly property bool showCreator: timers.length === 0 || addingTimer
     readonly property int customTotalMs: (hours.value * 3600 + minutes.value * 60 + seconds.value) * 1000
+
+    property bool managingPresets: false
+    property bool presetEditorOpen: false
+    property string editingPresetId: ""
+    readonly property var parsedPresetDurationMs: ClockEngineMod.parseTimerDurationMs(presetDurationField.text)
+
+    implicitHeight: mainColumn.implicitHeight
 
     function closeCreator() {
         addingTimer = false;
         managingPresets = false;
         presetEditorOpen = false;
         customLabelField.text = "";
-    }
-
-    // Preset manager / editor state
-    property bool managingPresets: false
-    property bool presetEditorOpen: false
-    property string editingPresetId: ""
-    readonly property var parsedPresetDurationMs: daemon ? daemon.parseTimerDurationMs(presetDurationField.text) : null
-
-    implicitHeight: mainColumn.implicitHeight
-
-    function pad2(n) {
-        const v = Math.max(0, Math.floor(n));
-        return v < 10 ? "0" + v : String(v);
     }
 
     function openAddPresetEditor() {
@@ -52,18 +48,16 @@ Item {
             return;
         editingPresetId = preset.id;
         presetLabelField.text = preset.label || "";
-        presetDurationField.text = daemon ? daemon.formatTimerDuration(preset.durationMs, preset.durationMs >= 3600000) : "05:00";
+        presetDurationField.text = ClockEngineMod.formatTimerDuration(preset.durationMs, preset.durationMs >= 3600000);
         presetEditorOpen = true;
     }
 
     function savePresetEditor() {
         if (!daemon || !parsedPresetDurationMs)
             return;
-        if (editingPresetId) {
-            daemon.updateTimerPreset(editingPresetId, presetLabelField.text, parsedPresetDurationMs);
-        } else {
-            daemon.addTimerPreset(presetLabelField.text, parsedPresetDurationMs);
-        }
+        daemon.dispatch(editingPresetId
+            ? { type: "updateTimerPreset", id: editingPresetId, label: presetLabelField.text, durationMs: parsedPresetDurationMs }
+            : { type: "addTimerPreset", label: presetLabelField.text, durationMs: parsedPresetDurationMs });
         presetEditorOpen = false;
         editingPresetId = "";
     }
@@ -77,16 +71,17 @@ Item {
 
     function timerDisplayText(timer, rev) {
         void rev;
-        if (!timer || !daemon)
+        if (!timer)
             return "00:00";
         if (timer.status === "ringing") {
-            if (root.overtimeEnabled) {
-                return daemon.formatOvertimeDuration(daemon.getTimerOvertimeMs(timer, root.nowMs));
-            }
-            return "00:00";
+            return root.overtimeEnabled
+                ? ClockEngineMod.formatOvertimeDuration(ClockEngineMod.getTimerOvertimeMs(timer, root.nowMs, true))
+                : "00:00";
         }
-        const rem = daemon.getTimerRemainingMs(timer, root.nowMs);
-        return daemon.formatTimerDuration(rem, timer.durationMs >= 3600000);
+        return ClockEngineMod.formatTimerDuration(
+            ClockEngineMod.getTimerRemainingMs(timer, root.nowMs),
+            timer.durationMs >= 3600000
+        );
     }
 
     // Sample the same deadline as the daemon, without easing each tick separately.
@@ -100,76 +95,13 @@ Item {
     }
 
     function timerProgressValue(timer) {
-        if (!timer || !daemon)
+        if (!timer)
             return 0;
         if (timer.status === "ringing")
             return 1;
         const now = timer.status === "running" && frames.running
             ? Math.max(root.nowMs, root.frameTime) : root.nowMs;
-        return daemon.getTimerProgress(timer, now);
-    }
-
-    component DurationPart: Column {
-        id: part
-        required property string unit
-        property int maximum: 59
-        property int initial: 0
-        readonly property int value: Number(input.text)
-        width: 76
-
-        function step(delta) {
-            input.text = root.pad2((value + delta + maximum + 1) % (maximum + 1));
-            if (input.activeFocus)
-                input.selectAll();
-        }
-
-        DActionButton {
-            anchors.horizontalCenter: parent.horizontalCenter
-            iconName: "keyboard_arrow_up"
-            tooltipText: I18n.trFor("dmsClock", "Increase %1").arg(part.unit)
-            onClicked: part.step(1)
-        }
-
-        TextInput {
-            id: input
-            width: parent.width
-            text: root.pad2(part.initial)
-            horizontalAlignment: TextInput.AlignHCenter
-            color: activeFocus ? Theme.primary : Theme.surfaceText
-            selectionColor: Theme.secondaryContainer
-            selectedTextColor: Theme.onSecondaryContainer
-            font.family: Theme.fontFamily
-            font.pixelSize: 44
-            font.weight: Theme.fontWeightMedium
-            font.features: ({ "tnum": 1 })
-            maximumLength: 2
-            inputMethodHints: Qt.ImhDigitsOnly
-            validator: IntValidator { bottom: 0; top: part.maximum }
-            Accessible.name: part.unit
-            onActiveFocusChanged: {
-                if (activeFocus) selectAll();
-                else text = root.pad2(Math.min(part.maximum, Number(text) || 0));
-            }
-            onTextEdited: if (Number(text) > part.maximum) text = String(part.maximum)
-            onAccepted: root.startCustomTimer()
-            Keys.onUpPressed: part.step(1)
-            Keys.onDownPressed: part.step(-1)
-            TapHandler { onTapped: { input.forceActiveFocus(); input.selectAll(); } }
-        }
-
-        DActionButton {
-            anchors.horizontalCenter: parent.horizontalCenter
-            iconName: "keyboard_arrow_down"
-            tooltipText: I18n.trFor("dmsClock", "Decrease %1").arg(part.unit)
-            onClicked: part.step(-1)
-        }
-
-        StyledText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: part.unit
-            color: Theme.surfaceVariantText
-            font.pixelSize: Theme.fontSizeSmall
-        }
+        return ClockEngineMod.getTimerProgress(timer, now);
     }
 
     component Separator: StyledText {
@@ -202,11 +134,11 @@ Item {
                 Row {
                     visible: !root.managingPresets
                     anchors.horizontalCenter: parent.horizontalCenter
-                    DurationPart { id: hours; unit: I18n.trFor("dmsClock", "Hours"); maximum: 99 }
+                    DigitStepper { id: hours; unit: I18n.trFor("dmsClock", "Hours"); maximum: 99; onAccepted: root.startCustomTimer() }
                     Separator {}
-                    DurationPart { id: minutes; unit: I18n.trFor("dmsClock", "Minutes"); initial: 5 }
+                    DigitStepper { id: minutes; unit: I18n.trFor("dmsClock", "Minutes"); value: 5; onAccepted: root.startCustomTimer() }
                     Separator {}
-                    DurationPart { id: seconds; unit: I18n.trFor("dmsClock", "Seconds") }
+                    DigitStepper { id: seconds; unit: I18n.trFor("dmsClock", "Seconds"); onAccepted: root.startCustomTimer() }
                 }
 
                 Row {
@@ -276,6 +208,7 @@ Item {
                             id: presetChipItem
                             readonly property var modelData: root.presets[index]
                             required property int index
+                            readonly property string chipLabel: modelData.label || ClockEngineMod.formatPresetDuration(modelData.durationMs)
 
                             width: root.managingPresets ? manageChipRow.implicitWidth + Theme.spacingS * 2 : Math.min(220, presetBtn.implicitWidth)
                             height: Theme.buttonHeightS
@@ -284,12 +217,12 @@ Item {
                                 id: presetBtn
                                 width: parent.width
                                 visible: !root.managingPresets
-                                text: presetChipItem.modelData.label || (root.daemon ? root.daemon.formatPresetDuration(presetChipItem.modelData.durationMs) : "")
+                                text: presetChipItem.chipLabel
                                 variant: "tonal"
                                 buttonHeight: Theme.buttonHeightS
                                 onClicked: {
                                     if (root.daemon) {
-                                        root.daemon.startTimerFromPreset(presetChipItem.modelData.id);
+                                        root.daemon.dispatch({ type: "startTimerFromPreset", presetId: presetChipItem.modelData.id });
                                         root.closeCreator();
                                     }
                                 }
@@ -313,7 +246,7 @@ Item {
                                         width: Math.min(150, implicitWidth)
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
-                                        text: presetChipItem.modelData.label || (root.daemon ? root.daemon.formatPresetDuration(presetChipItem.modelData.durationMs) : "")
+                                        text: presetChipItem.chipLabel
                                         font.pixelSize: Theme.fontSizeSmall
                                         font.weight: Theme.fontWeightMedium
                                         color: Theme.surfaceText
@@ -335,10 +268,7 @@ Item {
                                         iconColor: Theme.error
                                         buttonSize: 26
                                         tooltipText: I18n.trFor("dmsClock", "Delete preset")
-                                        onClicked: {
-                                            if (root.daemon)
-                                                root.daemon.deleteTimerPreset(presetChipItem.modelData.id);
-                                        }
+                                        onClicked: root.daemon?.dispatch({ type: "deleteTimerPreset", id: presetChipItem.modelData.id })
                                     }
                                 }
                             }
@@ -487,7 +417,7 @@ Item {
 
                                 StyledText {
                                     width: parent.width
-                                    text: timerCard.modelData.label || root.daemon.formatPresetDuration(timerCard.modelData.durationMs)
+                                    text: timerCard.modelData.label || ClockEngineMod.formatPresetDuration(timerCard.modelData.durationMs)
                                     textFormat: Text.PlainText
                                     horizontalAlignment: Text.AlignHCenter
                                     color: timerCard.mutedColor
@@ -522,7 +452,6 @@ Item {
                             width: parent.width
                             height: primary.height
 
-
                             DActionButton {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.horizontalCenter: primary.left
@@ -531,7 +460,7 @@ Item {
                                 tooltipText: I18n.trFor("dmsClock", "Reset timer")
                                 buttonSize: 44
                                 enabled: timerCard.isRunning || timerCard.isPaused
-                                onClicked: root.daemon.resetTimer(timerCard.modelData.id)
+                                onClicked: root.daemon?.dispatch({ type: "resetTimer", id: timerCard.modelData.id })
                             }
 
                             DButton {
@@ -546,9 +475,8 @@ Item {
                                 buttonHeight: 44
                                 onClicked: {
                                     const id = timerCard.modelData.id;
-                                    if (timerCard.isRinging) root.daemon.resetTimer(id);
-                                    else if (timerCard.isRunning) root.daemon.pauseTimer(id);
-                                    else root.daemon.resumeTimer(id);
+                                    const type = timerCard.isRinging ? "resetTimer" : timerCard.isRunning ? "pauseTimer" : "resumeTimer";
+                                    root.daemon?.dispatch({ type: type, id: id });
                                 }
                             }
 
@@ -558,7 +486,7 @@ Item {
                                 text: I18n.trFor("dmsClock", "+1 min")
                                 variant: "text"
                                 buttonHeight: 44
-                                onClicked: root.daemon.addTimerMinute(timerCard.modelData.id)
+                                onClicked: root.daemon?.dispatch({ type: "addTimerMinute", id: timerCard.modelData.id })
                             }
                         }
                     }
@@ -568,7 +496,7 @@ Item {
                         anchors.top: parent.top
                         iconName: "close"
                         tooltipText: I18n.trFor("dmsClock", "Delete timer")
-                        onClicked: root.daemon.deleteTimer(timerCard.modelData.id)
+                        onClicked: root.daemon?.deleteTimer(timerCard.modelData.id)
                     }
                 }
             }

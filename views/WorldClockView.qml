@@ -19,26 +19,24 @@ Item {
     property string hoveredCityId: ""
     property bool _weatherRefHeld: false
 
-    readonly property int _daemonRevision: daemon ? daemon.stateRevision : 0
-    readonly property int _weatherRevision: daemon ? daemon.weatherRevision : 0
+    readonly property int _daemonRevision: daemon?.stateRevision ?? 0
+    readonly property int _weatherRevision: daemon?.weatherRevision ?? 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
     readonly property bool _useFahrenheit: SettingsData.useFahrenheit
     readonly property bool _weatherEnabled: SettingsData.weatherEnabled
-    readonly property string _localAbbr: daemon ? daemon.localTimezoneAbbr : ""
+    readonly property string _localAbbr: daemon?.localTimezoneAbbr ?? ""
     readonly property var _savedCities: {
-        const _rev = _daemonRevision;
-        return daemon && Array.isArray(daemon.worldClocks) ? daemon.worldClocks : [];
+        void _daemonRevision;
+        return daemon?.worldClocks ?? [];
     }
 
     readonly property var localCoords: {
         const loc = typeof WeatherService !== "undefined" ? WeatherService.location : null;
         if (loc && typeof loc.latitude === "number" && isFinite(loc.latitude)
-            && typeof loc.longitude === "number" && isFinite(loc.longitude)) {
+            && typeof loc.longitude === "number" && isFinite(loc.longitude))
             return { lat: loc.latitude, lon: loc.longitude };
-        }
-        const iana = daemon ? daemon.localTimezoneIana : "";
-        if (iana) {
-            const byDaemon = ClockEngineMod.findCityCoordinates(null, iana);
+        if (daemon?.localTimezoneIana) {
+            const byDaemon = ClockEngineMod.findCityCoordinates(null, daemon.localTimezoneIana);
             if (byDaemon)
                 return byDaemon;
         }
@@ -51,12 +49,12 @@ Item {
     }
 
     readonly property var localWeather: {
+        void _useFahrenheit;
         if (!_weatherEnabled || typeof WeatherService === "undefined")
             return null;
         const w = WeatherService.weather;
-        if (!w || !w.available)
+        if (!w?.available)
             return null;
-        const _f = _useFahrenheit;
         return {
             icon: WeatherService.getWeatherIcon(w.wCode, w.isDay),
             temp: WeatherService.currentTempText(true),
@@ -65,88 +63,46 @@ Item {
     }
 
     readonly property var cityWeatherMap: {
-        const _wrev = _weatherRevision;
-        const _f = _useFahrenheit;
-        if (!_weatherEnabled || !daemon || !daemon.worldClockWeather)
+        void _weatherRevision;
+        void _useFahrenheit;
+        if (!_weatherEnabled || !daemon?.worldClockWeather)
             return ({});
-        const raw = daemon.worldClockWeather;
         const out = {};
-        const keys = Object.keys(raw);
-        for (let i = 0; i < keys.length; i++) {
-            const k = keys[i];
-            const entry = raw[k];
+        for (const [k, entry] of Object.entries(daemon.worldClockWeather)) {
             if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
                 continue;
-            const icon = typeof WeatherService !== "undefined"
-                ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay)
-                : "cloud";
-            const temp = typeof WeatherService !== "undefined"
-                ? WeatherService.formatTemp(entry.tempC, true, true)
-                : Math.round(entry.tempC) + "°";
-            out[k] = { icon: icon, temp: temp };
+            out[k] = {
+                icon: typeof WeatherService !== "undefined" ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay) : "cloud",
+                temp: typeof WeatherService !== "undefined" ? WeatherService.formatTemp(entry.tempC, true, true) : Math.round(entry.tempC) + "°"
+            };
         }
         return out;
     }
 
     readonly property var localDisplay: {
-        const _rev = _daemonRevision;
-        const ts = root.nowMs;
-        if (daemon && typeof daemon.getLocalClockDisplay === "function") {
-            return daemon.getLocalClockDisplay(ts);
-        }
+        void _daemonRevision;
         return ClockEngineMod.computeLocalClockDisplay(
-            ts,
-            ClockEngineMod.getLocalOffsetMinutes(ts),
+            root.nowMs,
+            ClockEngineMod.getLocalOffsetMinutes(root.nowMs),
             root._localAbbr,
             root._use24Hour
         );
     }
 
     readonly property var cityDisplays: {
-        const _rev = _daemonRevision;
-        const _24h = root._use24Hour;
-        const ts = root.nowMs;
-        if (daemon && typeof daemon.getWorldClockDisplays === "function") {
-            return daemon.getWorldClockDisplays(ts);
-        }
-        const localOffset = ClockEngineMod.getLocalOffsetMinutes(ts);
-        const list = root._savedCities;
-        const out = [];
-        for (let i = 0; i < list.length; i++) {
-            out.push(ClockEngineMod.computeWorldClockDisplay(list[i], ts, localOffset, _24h));
-        }
-        return out;
+        void _daemonRevision;
+        const localOffset = ClockEngineMod.getLocalOffsetMinutes(root.nowMs);
+        return root._savedCities.map(c => ClockEngineMod.computeWorldClockDisplay(c, root.nowMs, localOffset, root._use24Hour));
     }
 
-    readonly property var _addedIdMap: {
-        const map = {};
-        const list = root._savedCities;
-        for (let i = 0; i < list.length; i++) {
-            const c = list[i];
-            if (c && c.id) {
-                map[c.id] = true;
-            }
-        }
-        return map;
-    }
+    readonly property var _addedIdSet: new Set(root._savedCities.map(c => c?.id).filter(Boolean))
 
-    readonly property var searchResults: {
-        if (!root.pickerOpen)
-            return [];
-        if (daemon && typeof daemon.searchWorldClockCities === "function") {
-            return daemon.searchWorldClockCities(root.searchQuery, 40);
-        }
-        return ClockEngineMod.searchWorldClockCatalog(root.searchQuery, { limit: 40 });
-    }
+    readonly property var searchResults: root.pickerOpen
+        ? ClockEngineMod.searchWorldClockCatalog(root.searchQuery, { limit: 40 })
+        : []
 
-    readonly property string _localHm: {
-        const digits = localDisplay.timeDigits || "";
-        return digits.length >= 3 ? digits.slice(0, -3) : digits;
-    }
-    readonly property string _localSec: {
-        const digits = localDisplay.timeDigits || "";
-        return digits.length >= 3 ? digits.slice(-3) : "";
-    }
+    readonly property string _localHm: (localDisplay.timeDigits || "").length >= 3 ? localDisplay.timeDigits.slice(0, -3) : (localDisplay.timeDigits || "")
+    readonly property string _localSec: (localDisplay.timeDigits || "").length >= 3 ? localDisplay.timeDigits.slice(-3) : ""
     readonly property string _localMetaText: {
         const tz = localDisplay.abbr === localDisplay.utcOffsetLabel
             ? localDisplay.utcOffsetLabel
@@ -163,17 +119,17 @@ Item {
     }
 
     function handleKeyEvent(event) {
-        if (event.key === Qt.Key_Escape) {
-            if (root.pickerOpen) {
-                root.closePicker();
-                event.accepted = true;
-                return true;
-            }
-            if (root.managingCities) {
-                root.managingCities = false;
-                event.accepted = true;
-                return true;
-            }
+        if (event.key !== Qt.Key_Escape)
+            return false;
+        if (root.pickerOpen) {
+            root.closePicker();
+            event.accepted = true;
+            return true;
+        }
+        if (root.managingCities) {
+            root.managingCities = false;
+            event.accepted = true;
+            return true;
         }
         return false;
     }
@@ -186,23 +142,17 @@ Item {
     }
 
     function _syncWeather(active) {
-        if (typeof WeatherService !== "undefined") {
-            if (active !== _weatherRefHeld) {
-                _weatherRefHeld = active;
-                if (active)
-                    WeatherService.addRef();
-                else
-                    WeatherService.removeRef();
-            }
+        if (typeof WeatherService !== "undefined" && active !== _weatherRefHeld) {
+            _weatherRefHeld = active;
+            if (active) WeatherService.addRef();
+            else WeatherService.removeRef();
         }
-        if (active && daemon && typeof daemon.refreshWorldClockWeather === "function") {
-            daemon.refreshWorldClockWeather(false);
-        }
+        if (active)
+            daemon?.refreshWorldClockWeather(false);
     }
 
     onLiveChanged: {
-        if (live)
-            root.nowMs = Date.now();
+        if (live) root.nowMs = Date.now();
         _syncWeather(live && visible);
     }
     onVisibleChanged: _syncWeather(live && visible)
@@ -224,7 +174,7 @@ Item {
         interval: 900000
         repeat: true
         running: root.live && root.visible && root._weatherEnabled
-        onTriggered: if (root.daemon) root.daemon.refreshWorldClockWeather(false)
+        onTriggered: root.daemon?.refreshWorldClockWeather(false)
     }
 
     ColumnLayout {
@@ -295,7 +245,6 @@ Item {
                             spacing: Theme.spacingXS
 
                             StyledText {
-                                id: localMetaText
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(implicitWidth, parent.width - (localWeatherItem.visible ? localWeatherItem.implicitWidth + parent.spacing : 0))
                                 text: root._localMetaText
@@ -324,14 +273,14 @@ Item {
 
                                     DIcon {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        name: root.localWeather ? root.localWeather.icon : ""
+                                        name: root.localWeather?.icon ?? ""
                                         size: 15
                                         color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor
                                     }
 
                                     StyledText {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: root.localWeather ? root.localWeather.temp : ""
+                                        text: root.localWeather?.temp ?? ""
                                         font.pixelSize: Theme.fontSizeSmall
                                         font.weight: Theme.fontWeightMedium
                                         font.features: ({ "tnum": 1 })
@@ -346,9 +295,8 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        if (typeof PopoutService !== "undefined" && typeof PopoutService.openDankDash === "function") {
+                                        if (typeof PopoutService !== "undefined" && typeof PopoutService.openDankDash === "function")
                                             PopoutService.openDankDash("weather");
-                                        }
                                     }
                                 }
                             }
@@ -399,7 +347,6 @@ Item {
                 }
 
                 WorldClockMap {
-                    id: worldMap
                     width: parent.width
                     cities: root.cityDisplays
                     cityWeather: root.cityWeatherMap
@@ -409,10 +356,7 @@ Item {
                     nowMs: root.nowMs
                     hoveredCityId: root.hoveredCityId
                     surfaceColor: heroCard.color
-                    onHoveredCityIdChanged: {
-                        if (root.hoveredCityId !== hoveredCityId)
-                            root.hoveredCityId = hoveredCityId;
-                    }
+                    onHoveredCityIdChanged: if (root.hoveredCityId !== hoveredCityId) root.hoveredCityId = hoveredCityId
                 }
             }
         }
@@ -465,7 +409,7 @@ Item {
                         id: resultRow
                         required property int index
                         required property var modelData
-                        readonly property bool alreadyAdded: root._addedIdMap[modelData.id] === true
+                        readonly property bool alreadyAdded: root._addedIdSet.has(modelData.id)
 
                         width: ListView.view.width
                         height: 46
@@ -560,7 +504,7 @@ Item {
                     id: cityRow
                     required property int index
                     readonly property var city: root.cityDisplays[index] ?? null
-                    readonly property var weather: city && root.cityWeatherMap ? (root.cityWeatherMap[city.id] || null) : null
+                    readonly property var weather: city ? (root.cityWeatherMap[city.id] || null) : null
                     readonly property bool isHovered: city !== null && root.hoveredCityId === city.id
 
                     width: ListView.view.width
@@ -597,7 +541,7 @@ Item {
                             StyledText {
                                 id: cityNameText
                                 width: Math.min(implicitWidth, parent.width)
-                                text: cityRow.city ? cityRow.city.city : ""
+                                text: cityRow.city?.city ?? ""
                                 font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Theme.fontWeightMedium
                                 color: cityRow.isHovered ? Theme.primary : citiesCard.contentColor
@@ -605,10 +549,10 @@ Item {
                             }
 
                             StyledText {
-                                visible: cityRow.city && cityRow.city.country !== ""
+                                visible: !!cityRow.city?.country
                                 width: Math.max(0, Math.min(implicitWidth, parent.width - cityNameText.width - Theme.spacingXS))
                                 anchors.baseline: cityNameText.baseline
-                                text: cityRow.city ? cityRow.city.country : ""
+                                text: cityRow.city?.country ?? ""
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: citiesCard.mutedColor
                                 elide: Text.ElideRight
@@ -620,10 +564,10 @@ Item {
                             spacing: Theme.spacingXS
 
                             StyledText {
-                                text: cityRow.city ? cityRow.city.dayDeltaLabel : ""
+                                text: cityRow.city?.dayDeltaLabel ?? ""
                                 font.pixelSize: Theme.fontSizeSmall
-                                font.weight: cityRow.city && cityRow.city.dayDelta !== 0 ? Theme.fontWeightMedium : Theme.fontWeight
-                                color: cityRow.city && cityRow.city.dayDelta !== 0 ? citiesCard.accentColor : citiesCard.mutedColor
+                                font.weight: cityRow.city?.dayDelta ? Theme.fontWeightMedium : Theme.fontWeight
+                                color: cityRow.city?.dayDelta ? citiesCard.accentColor : citiesCard.mutedColor
                             }
 
                             StyledText {
@@ -633,7 +577,7 @@ Item {
                             }
 
                             StyledText {
-                                visible: cityRow.city && cityRow.city.abbr !== ""
+                                visible: !!cityRow.city?.abbr
                                 text: cityRow.city ? "·  " + cityRow.city.abbr : ""
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: citiesCard.mutedColor
@@ -663,7 +607,7 @@ Item {
 
                                 DIcon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    name: cityRow.weather ? cityRow.weather.icon : ""
+                                    name: cityRow.weather?.icon ?? ""
                                     size: Theme.iconSizeSmall
                                     color: citiesCard.mutedColor
                                 }
@@ -672,7 +616,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Math.max(implicitWidth, 28)
                                     horizontalAlignment: Text.AlignRight
-                                    text: cityRow.weather ? cityRow.weather.temp : ""
+                                    text: cityRow.weather?.temp ?? ""
                                     font.pixelSize: Theme.fontSizeMedium
                                     font.features: ({ "tnum": 1 })
                                     color: citiesCard.mutedColor
@@ -685,7 +629,7 @@ Item {
 
                                 StyledText {
                                     id: cityTimeDigits
-                                    text: cityRow.city ? cityRow.city.timeDigits : ""
+                                    text: cityRow.city?.timeDigits ?? ""
                                     font.pixelSize: Theme.fontSizeXXLarge
                                     font.weight: Theme.fontWeightMedium
                                     font.features: ({ "tnum": 1 })
@@ -693,9 +637,9 @@ Item {
                                 }
 
                                 StyledText {
-                                    visible: cityRow.city && cityRow.city.period !== ""
+                                    visible: !!cityRow.city?.period
                                     anchors.baseline: cityTimeDigits.baseline
-                                    text: cityRow.city ? cityRow.city.period : ""
+                                    text: cityRow.city?.period ?? ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     font.weight: Theme.fontWeightMedium
                                     color: citiesCard.mutedColor
@@ -716,7 +660,7 @@ Item {
                                 buttonSize: 30
                                 enabled: cityRow.index > 0
                                 tooltipText: I18n.trFor("dmsClock", "Move up")
-                                onClicked: root.daemon?.reorderWorldClock(cityRow.index, cityRow.index - 1)
+                                onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index - 1 })
                             }
 
                             DActionButton {
@@ -725,7 +669,7 @@ Item {
                                 buttonSize: 30
                                 enabled: cityRow.index < root.cityDisplays.length - 1
                                 tooltipText: I18n.trFor("dmsClock", "Move down")
-                                onClicked: root.daemon?.reorderWorldClock(cityRow.index, cityRow.index + 1)
+                                onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index + 1 })
                             }
 
                             DActionButton {

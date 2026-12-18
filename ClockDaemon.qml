@@ -14,7 +14,6 @@ QtObject {
     property var popoutService: null
     property var pluginData: ({})
 
-    // Authoritative reactive state projected from ClockEngine
     property var _engine: null
     property bool _hydrated: false
     property var snapshot: null
@@ -30,32 +29,30 @@ QtObject {
     property int _audioPlaybackGen: 0
     property var _activeAudioProcess: null
 
-    // Settings sound preview state (isolated from active alert audio stream)
     readonly property SoundPreview preview: SoundPreview {}
     readonly property bool previewPlaying: preview.playing
     readonly property string previewSoundPath: preview.path
 
-    // Permanent notifications outlive the notify process when actions are disabled
     property var _activeNotifications: ({})
-
     readonly property string _defaultSoundPath: "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
 
     readonly property var clockState: snapshot ? snapshot.state : null
     readonly property var stopwatch: clockState ? clockState.stopwatch : null
-    readonly property bool stopwatchRunning: stopwatch ? stopwatch.running === true : false
+    readonly property bool stopwatchRunning: stopwatch?.running === true
     readonly property var pomodoro: clockState ? clockState.pomodoro : null
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
-    readonly property var alarms: clockState ? (clockState.alarms || []) : []
-    readonly property var timers: clockState ? (clockState.timers || []) : []
-    readonly property var timerPresets: clockState ? (clockState.timerPresets || []) : []
-    readonly property var worldClocks: clockState ? clockState.worldClocks : []
-    readonly property var ringingAlerts: snapshot ? snapshot.ringingAlerts : []
+    readonly property var alarms: clockState?.alarms ?? []
+    readonly property var timers: clockState?.timers ?? []
+    readonly property var timerPresets: clockState?.timerPresets ?? []
+    readonly property var worldClocks: clockState?.worldClocks ?? []
+    readonly property var ringingAlerts: snapshot?.ringingAlerts ?? []
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
-    readonly property bool hasActiveWork: snapshot ? snapshot.hasActiveWork : false
-    readonly property bool barVisible: snapshot ? snapshot.barVisible : false
+    readonly property bool hasActiveWork: snapshot?.hasActiveWork === true
+    readonly property bool barVisible: snapshot?.barVisible === true
     readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
+
     property string localTimezoneAbbr: ""
     property string localTimezoneIana: ""
     property var worldClockWeather: ({})
@@ -74,26 +71,17 @@ QtObject {
     )
 
     function _loadPluginData() {
-        if (!root.pluginService || !root.pluginId) {
-            root.pluginData = {};
-            return;
-        }
-        root.pluginData = SettingsData.getPluginSettingsForPlugin(root.pluginId);
+        root.pluginData = (root.pluginService && root.pluginId)
+            ? SettingsData.getPluginSettingsForPlugin(root.pluginId)
+            : {};
     }
 
     function _ensureEngine() {
         if (_engine)
             return _engine;
         const now = Date.now();
-        _engine = ClockEngineMod.createClockEngine({
-            nowMs: now,
-            rawSettings: root.pluginData
-        });
-        const dndInit = _engine.dispatch({
-            type: "setDndState",
-            enabled: SessionData.doNotDisturb === true
-        }, now);
-        snapshot = dndInit.snapshot;
+        _engine = ClockEngineMod.createClockEngine({ nowMs: now, rawSettings: root.pluginData });
+        snapshot = _engine.dispatch({ type: "setDndState", enabled: SessionData.doNotDisturb === true }, now).snapshot;
         stateRevision += 1;
         return _engine;
     }
@@ -104,27 +92,19 @@ QtObject {
             return;
         _hydrated = true;
         const saved = root.pluginService.loadPluginState(root.pluginId, "clockState", null);
-        const result = engine.hydrateState(saved, Date.now());
-        _commitResult(result);
-        if (!_localTimezoneProbed) {
+        _commitResult(engine.hydrateState(saved, Date.now()));
+        if (!_localTimezoneProbed)
             _scheduleTimezoneRefresh([]);
-        }
     }
 
     function _syncSettings() {
-        const engine = _ensureEngine();
-        const result = engine.updateSettings(root.pluginData, Date.now());
-        _commitResult(result);
+        _commitResult(_ensureEngine().updateSettings(root.pluginData, Date.now()));
     }
 
     function _syncDndState() {
         if (!_engine || _applyingDndEffect)
             return;
-        const result = _engine.dispatch({
-            type: "setDndState",
-            enabled: SessionData.doNotDisturb === true
-        }, Date.now());
-        _commitResult(result);
+        _commitResult(_engine.dispatch({ type: "setDndState", enabled: SessionData.doNotDisturb === true }, Date.now()));
     }
 
     function _commitResult(result) {
@@ -187,50 +167,28 @@ QtObject {
         _launchAudioPlayback();
     }
 
-    function stopTestSound() {
-        preview.stop();
-    }
-
-    function testSound(modeOrPath) {
-        return preview.play(modeOrPath || "alarm", root.settings);
-    }
+    function stopTestSound() { preview.stop(); }
+    function testSound(modeOrPath) { return preview.play(modeOrPath || "alarm", root.settings); }
 
     function _resolveNotificationIcon(alertId) {
-        for (let i = 0; i < ringingAlerts.length; i++) {
-            const alert = ringingAlerts[i];
-            if (alert && alert.id === alertId) {
-                if (alert.sourceType === "alarm")
-                    return "alarm";
-                if (alert.sourceType === "pomodoro")
-                    return "appointment-soon";
-                return "chronometer";
-            }
-        }
-        return "alarm";
+        const alert = ringingAlerts.find(a => a && a.id === alertId);
+        if (!alert || alert.sourceType === "alarm")
+            return "alarm";
+        return alert.sourceType === "pomodoro" ? "appointment-soon" : "chronometer";
     }
 
     function _dismissSystemNotification(alertId, notifId) {
         if (!notifId || notifId <= 0)
             return;
-        // Prefer dismissing directly via NotificationService so popups clear cleanly without flicker
-        if (NotificationService && NotificationService.allWrappers) {
-            const wrappers = NotificationService.allWrappers;
-            for (let i = 0; i < wrappers.length; i++) {
-                const wrapper = wrappers[i];
-                if (wrapper && wrapper.notification && wrapper.notification.id === notifId) {
-                    NotificationService.dismissNotification(wrapper);
-                    return;
-                }
-            }
+        const wrapper = NotificationService?.allWrappers?.find(w => w?.notification?.id === notifId);
+        if (wrapper) {
+            NotificationService.dismissNotification(wrapper);
+            return;
         }
-        // Fallback: replace with 1ms transient notification via dms notify
-        const dmsBin = Proc.dmsBin || "dms";
         Proc.runCommand(
             "dmsClockDismissNotif-" + alertId,
-            [dmsBin, "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""],
-            null,
-            0,
-            5000
+            [Proc.dmsBin || "dms", "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""],
+            null, 0, 5000
         );
     }
 
@@ -238,44 +196,29 @@ QtObject {
         const alertId = effect.alertId;
         if (!alertId)
             return;
-
-        // Clean up any prior notification process for the same alertId
-        if (_activeNotifications[alertId]) {
+        if (_activeNotifications[alertId])
             _handleDismissNotification(alertId);
-        }
 
-        const dmsBin = Proc.dmsBin || "dms";
         const actions = Array.isArray(effect.actions) ? effect.actions : [];
-        const isTransientNotice = actions.length === 0 && alertId.indexOf("missed-") === 0;
+        const isTransient = actions.length === 0 && alertId.startsWith("missed-");
         const cmd = [
-            dmsBin,
-            "notify",
+            Proc.dmsBin || "dms", "notify",
             "-a", "DMS Clock",
             "-i", _resolveNotificationIcon(alertId),
             "-u", effect.urgency || "normal",
-            "-t", isTransientNotice ? "-1" : "0",
+            "-t", isTransient ? "-1" : "0",
             "-p"
         ];
-        for (let i = 0; i < actions.length; i++) {
-            const act = actions[i];
-            if (act && act.id && act.label) {
+        for (const act of actions) {
+            if (act?.id && act?.label)
                 cmd.push("-A", act.id + "=" + act.label);
-            }
         }
         cmd.push("--", effect.title || "DMS Clock", effect.body || "");
 
-        const proc = _notifyProcessComponent.createObject(root, {
-            alertId: alertId,
-            command: cmd
-        });
+        const proc = _notifyProcessComponent.createObject(root, { alertId: alertId, command: cmd });
         if (!proc)
             return;
-
-        _activeNotifications[alertId] = {
-            process: proc,
-            notifId: 0,
-            transient: isTransientNotice
-        };
+        _activeNotifications[alertId] = { process: proc, notifId: 0, transient: isTransient };
         proc.running = true;
     }
 
@@ -285,26 +228,22 @@ QtObject {
             return;
         delete _activeNotifications[alertId];
         // Let a pending sender report its ID so we can close the notification.
-        if (entry.process && entry.notifId > 0) {
-            entry.process.running = false;
-        }
         if (entry.notifId > 0) {
+            if (entry.process)
+                entry.process.running = false;
             _dismissSystemNotification(alertId, entry.notifId);
         }
     }
 
     function _cleanupAllNotifications() {
-        const keys = Object.keys(_activeNotifications);
-        for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
-            const entry = _activeNotifications[key];
-            if (entry) {
-                if (entry.notifId > 0)
-                    _dismissSystemNotification(key, entry.notifId);
-                if (entry.process) {
-                    entry.process.running = false;
-                    entry.process.destroy();
-                }
+        for (const [key, entry] of Object.entries(_activeNotifications)) {
+            if (!entry)
+                continue;
+            if (entry.notifId > 0)
+                _dismissSystemNotification(key, entry.notifId);
+            if (entry.process) {
+                entry.process.running = false;
+                entry.process.destroy();
             }
         }
         _activeNotifications = {};
@@ -313,15 +252,13 @@ QtObject {
     function _applyEffects(effects) {
         if (!Array.isArray(effects) || effects.length === 0)
             return;
-        for (let i = 0; i < effects.length; i++) {
-            const effect = effects[i];
-            if (!effect || !effect.type)
+        for (const effect of effects) {
+            if (!effect?.type)
                 continue;
             switch (effect.type) {
             case "persistState":
-                if (root.pluginService && root.pluginId) {
+                if (root.pluginService && root.pluginId)
                     root.pluginService.savePluginState(root.pluginId, "clockState", effect.state);
-                }
                 break;
             case "syncAudio":
                 _handleSyncAudio(effect);
@@ -334,21 +271,18 @@ QtObject {
                 break;
             case "openTab": {
                 const service = root.popoutService || PopoutService;
-                if (service && typeof service.openDankDash === "function") {
-                    // Pass 5 args (x, y, width, section) so DMS 2.1.2 _storeDankDashPosition
-                    // does not assign undefined to double while keeping hasPos = false (< 6 args).
+                if (service && typeof service.openDankDash === "function")
+                    // 5 args avoid assigning undefined to double in DMS 2.1.2 while keeping hasPos = false.
                     service.openDankDash("plugin_" + (root.pluginId || "dmsClock"), 0, 0, 0, "");
-                }
                 break;
             }
             case "toast":
-                if (effect.level === "error") {
+                if (effect.level === "error")
                     ToastService.showError(effect.message, effect.details || "", "", "dmsClock");
-                } else if (effect.level === "warning") {
+                else if (effect.level === "warning")
                     ToastService.showWarning(effect.message, effect.details || "", "", "dmsClock");
-                } else {
+                else
                     ToastService.showInfo(effect.message, effect.details || "", "", "dmsClock");
-                }
                 break;
             case "refreshTimezones":
                 _scheduleTimezoneRefresh(effect.ianas || []);
@@ -356,9 +290,8 @@ QtObject {
             case "copyClipboard":
                 if (effect.text) {
                     Quickshell.execDetached([Proc.dmsBin || "dms", "cl", "copy", "--", effect.text]);
-                    if (effect.toastMessage) {
+                    if (effect.toastMessage)
                         ToastService.showInfo(effect.toastMessage, "", "", "dmsClock");
-                    }
                 }
                 break;
             case "setDnd":
@@ -376,202 +309,35 @@ QtObject {
     }
 
     function dispatch(command) {
-        const engine = _ensureEngine();
-        const result = engine.dispatch(command, Date.now());
+        const result = _ensureEngine().dispatch(command, Date.now());
         _commitResult(result);
         return result.snapshot;
     }
 
-    function setActiveSubTab(subTab) {
-        return dispatch({
-            type: "setActiveSubTab",
-            subTab: subTab
-        });
-    }
-
-    function openClockTab(subTab) {
-        const cmd = { type: "openTab" };
-        if (subTab)
-            cmd.subTab = subTab;
-        return dispatch(cmd);
-    }
-
-    // Alarm commands (#6)
-    function saveAlarm(draft) {
-        return dispatch(Object.assign({}, draft, { type: draft.id ? "updateAlarm" : "addAlarm" }));
-    }
-
+    function setActiveSubTab(subTab) { return dispatch({ type: "setActiveSubTab", subTab: subTab }); }
+    function saveAlarm(draft) { return dispatch(Object.assign({}, draft, { type: draft.id ? "updateAlarm" : "addAlarm" })); }
     function toggleAlarm(id, enabled) {
         const cmd = { type: "toggleAlarm", id: id };
         if (enabled !== undefined)
             cmd.enabled = enabled === true;
         return dispatch(cmd);
     }
+    function deleteAlarm(id) { return dispatch({ type: "deleteAlarm", id: id }); }
+    function startTimer(durationMs, label) { return dispatch({ type: "startTimer", durationMs: durationMs, label: label || "" }); }
+    function resumeTimer(id) { return dispatch({ type: "resumeTimer", id: id }); }
+    function deleteTimer(id) { return dispatch({ type: "deleteTimer", id: id }); }
+    function dismissAllAlerts() { return dispatch({ type: "dismissAllAlerts" }); }
+    function handleAlertAction(alertId, action) { return dispatch({ type: "handleAlertAction", alertId: alertId, action: action }); }
 
-    function deleteAlarm(id) {
-        return dispatch({ type: "deleteAlarm", id: id });
-    }
-
-    function snoozeAlarm(id, durationMinutes) {
-        const cmd = { type: "snoozeAlarm", id: id };
-        if (durationMinutes !== undefined)
-            cmd.durationMinutes = durationMinutes;
-        return dispatch(cmd);
-    }
-
-    function cancelAlarmSnooze(id) {
-        return dispatch({ type: "cancelAlarmSnooze", id: id });
-    }
-
-    function formatAlarmTime(hour, minute) {
-        return ClockEngineMod.formatAlarmTime(hour, minute, root.use24HourClock);
-    }
-
-    function formatWeekdaySummary(weekdays) {
-        return ClockEngineMod.formatWeekdaySummary(weekdays || []);
-    }
-
-    function formatNextRingPreview(alarm, now) {
-        const ts = typeof now === "number" && isFinite(now) ? now : root.nowMs;
-        return ClockEngineMod.formatNextRingPreview(alarm, ts, root.use24HourClock);
-    }
-
-    function getNextUpcomingAlarm(now) {
-        const ts = typeof now === "number" && isFinite(now) ? now : root.nowMs;
-        return ClockEngineMod.getNextUpcomingAlarm(root.alarms || [], ts);
-    }
-
-    // Timer commands (#3)
-    function startTimer(durationMs, label) {
-        return dispatch({
-            type: "startTimer",
-            durationMs: durationMs,
-            label: label || ""
-        });
-    }
-
-    function startTimerFromPreset(presetId) {
-        return dispatch({
-            type: "startTimerFromPreset",
-            presetId: presetId
-        });
-    }
-
-    function pauseTimer(id) {
-        return dispatch({ type: "pauseTimer", id: id });
-    }
-
-    function resumeTimer(id) {
-        return dispatch({ type: "resumeTimer", id: id });
-    }
-
-    function addTimerMinute(id, deltaMs) {
-        const cmd = { type: "addTimerMinute", id: id };
-        if (deltaMs !== undefined)
-            cmd.deltaMs = deltaMs;
-        return dispatch(cmd);
-    }
-
-    function resetTimer(id) {
-        return dispatch({ type: "resetTimer", id: id });
-    }
-
-    function deleteTimer(id) {
-        return dispatch({ type: "deleteTimer", id: id });
-    }
-
-    function pauseAllTimers() {
-        return dispatch({ type: "pauseAllTimers" });
-    }
-
-    function addTimerPreset(label, durationMs) {
-        return dispatch({
-            type: "addTimerPreset",
-            label: label || "",
-            durationMs: durationMs
-        });
-    }
-
-    function updateTimerPreset(id, label, durationMs) {
-        const cmd = { type: "updateTimerPreset", id: id };
-        if (label !== undefined)
-            cmd.label = label;
-        if (durationMs !== undefined)
-            cmd.durationMs = durationMs;
-        return dispatch(cmd);
-    }
-
-    function deleteTimerPreset(id) {
-        return dispatch({ type: "deleteTimerPreset", id: id });
-    }
-
-    // Shared Alert Engine commands (#3)
-    function dismissAlert(alertId) {
-        return dispatch({ type: "dismissAlert", alertId: alertId });
-    }
-
-    function dismissAllAlerts() {
-        return dispatch({ type: "dismissAllAlerts" });
-    }
-
-    function handleAlertAction(alertId, action) {
-        return dispatch({
-            type: "handleAlertAction",
-            alertId: alertId,
-            action: action
-        });
-    }
-
-    // Pure formatting & projection helpers from compiled ClockEngine module
-    function parseTimerDurationMs(spec) {
-        return ClockEngineMod.parseTimerDurationMs(spec);
-    }
-
-    function formatTimerDuration(ms, forceHours) {
-        return ClockEngineMod.formatTimerDuration(ms, forceHours);
-    }
-
-    function formatOvertimeDuration(ms) {
-        return ClockEngineMod.formatOvertimeDuration(ms);
-    }
-
-    function formatPresetDuration(ms) {
-        return ClockEngineMod.formatPresetDuration(ms);
-    }
-
-    function getTimerRemainingMs(timer, now) {
-        return ClockEngineMod.getTimerRemainingMs(timer, now !== undefined ? now : root.nowMs);
-    }
-
-    function getTimerOvertimeMs(timer, now) {
-        const overtimeEnabled = settings ? settings.timerOvertimeEnabled !== false : true;
-        return ClockEngineMod.getTimerOvertimeMs(
-            timer,
-            now !== undefined ? now : root.nowMs,
-            overtimeEnabled
-        );
-    }
-
-    function getTimerProgress(timer, now) {
-        return ClockEngineMod.getTimerProgress(timer, now !== undefined ? now : root.nowMs);
-    }
-
-    // World Clock commands (#5)
     function addWorldClock(catalogId) {
-        const res = dispatch({
-            type: "addWorldClock",
-            catalogId: catalogId
-        });
+        const res = dispatch({ type: "addWorldClock", catalogId: catalogId });
         refreshWorldClockWeather(false);
         return res;
     }
 
     function removeWorldClock(id) {
-        const res = dispatch({
-            type: "removeWorldClock",
-            id: id
-        });
-        if (id && root.worldClockWeather && root.worldClockWeather[id]) {
+        const res = dispatch({ type: "removeWorldClock", id: id });
+        if (id && root.worldClockWeather?.[id]) {
             const next = Object.assign({}, root.worldClockWeather);
             delete next[id];
             root.worldClockWeather = next;
@@ -580,82 +346,37 @@ QtObject {
         return res;
     }
 
-    function reorderWorldClock(fromIndex, toIndex) {
-        return dispatch({
-            type: "reorderWorldClock",
-            fromIndex: fromIndex,
-            toIndex: toIndex
-        });
-    }
-
-    function searchWorldClockCities(query, limit) {
-        return ClockEngineMod.searchWorldClockCatalog(query || "", {
-            limit: limit || 40
-        });
-    }
-
-    function getLocalClockDisplay(nowMs) {
-        const ts = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
-        return ClockEngineMod.computeLocalClockDisplay(
-            ts,
-            ClockEngineMod.getLocalOffsetMinutes(ts),
-            root.localTimezoneAbbr,
-            root.use24HourClock
-        );
-    }
-
-    function getWorldClockDisplays(nowMs) {
-        const ts = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
-        const localOffset = ClockEngineMod.getLocalOffsetMinutes(ts);
-        const list = root.worldClocks || [];
-        const displays = [];
-        for (let i = 0; i < list.length; i++) {
-            displays.push(ClockEngineMod.computeWorldClockDisplay(list[i], ts, localOffset, root.use24HourClock));
-        }
-        return displays;
-    }
-
-    function getCityWeather(cityId) {
-        if (!cityId || !root.worldClockWeather)
-            return null;
-        return root.worldClockWeather[cityId] || null;
+    function _canFetchWeather() {
+        return SettingsData.weatherEnabled
+            && typeof DMSService !== "undefined"
+            && Array.isArray(DMSService.capabilities)
+            && DMSService.capabilities.includes("weather");
     }
 
     function cancelCityWeatherFetch() {
         root._weatherSerial += 1;
         root._weatherQueue = [];
         if (root._weatherRequestId !== null) {
-            if (typeof DMSService !== "undefined" && typeof DMSService.cancelRequest === "function") {
+            if (typeof DMSService !== "undefined" && typeof DMSService.cancelRequest === "function")
                 DMSService.cancelRequest(root._weatherRequestId);
-            }
             root._weatherRequestId = null;
         }
     }
 
     function refreshWorldClockWeather(force) {
-        if (!SettingsData.weatherEnabled)
-            return;
-        if (typeof DMSService === "undefined" || !Array.isArray(DMSService.capabilities) || !DMSService.capabilities.includes("weather"))
+        if (!_canFetchWeather())
             return;
 
         const list = root.worldClocks || [];
-        const activeIds = {};
-        for (let i = 0; i < list.length; i++) {
-            if (list[i] && list[i].id)
-                activeIds[list[i].id] = true;
-        }
-
-        // Prune removed cities
+        const activeIds = new Set(list.map(c => c?.id).filter(Boolean));
         const existing = root.worldClockWeather || {};
-        let pruned = false;
         const cleaned = {};
-        const keys = Object.keys(existing);
-        for (let i = 0; i < keys.length; i++) {
-            if (activeIds[keys[i]]) {
-                cleaned[keys[i]] = existing[keys[i]];
-            } else {
+        let pruned = false;
+        for (const [k, v] of Object.entries(existing)) {
+            if (activeIds.has(k))
+                cleaned[k] = v;
+            else
                 pruned = true;
-            }
         }
         if (pruned) {
             root.worldClockWeather = cleaned;
@@ -663,19 +384,13 @@ QtObject {
         }
 
         const now = Date.now();
-        const queued = {};
-        const queue = force ? [] : (root._weatherQueue || []).slice();
-        if (force) {
+        if (force)
             cancelCityWeatherFetch();
-        } else {
-            for (let i = 0; i < queue.length; i++) {
-                queued[queue[i].id] = true;
-            }
-        }
+        const queue = force ? [] : (root._weatherQueue || []).slice();
+        const queued = new Set(queue.map(item => item.id));
 
-        for (let i = 0; i < list.length; i++) {
-            const city = list[i];
-            if (!city || !city.id || queued[city.id])
+        for (const city of list) {
+            if (!city?.id || queued.has(city.id))
                 continue;
             const cached = cleaned[city.id];
             if (!force && cached && (now - cached.fetchedAtMs) < root._weatherTtlMs)
@@ -683,22 +398,17 @@ QtObject {
             const coords = ClockEngineMod.findCityCoordinates(city.id, city.iana);
             if (!coords)
                 continue;
-            queue.push({
-                id: city.id,
-                lat: coords.lat,
-                lon: coords.lon
-            });
-            queued[city.id] = true;
+            queue.push({ id: city.id, lat: coords.lat, lon: coords.lon });
+            queued.add(city.id);
         }
 
         root._weatherQueue = queue;
-        if (root._weatherRequestId === null && queue.length > 0) {
+        if (root._weatherRequestId === null && queue.length > 0)
             _drainWeatherQueue();
-        }
     }
 
     function _drainWeatherQueue() {
-        if (!SettingsData.weatherEnabled || typeof DMSService === "undefined" || !DMSService.capabilities.includes("weather")) {
+        if (!_canFetchWeather()) {
             root._weatherQueue = [];
             root._weatherRequestId = null;
             return;
@@ -715,33 +425,30 @@ QtObject {
             ? WeatherService.enabledProviders
             : [];
         root._weatherRequestId = DMSService.sendRequest("weather.get", {
-            "latitude": item.lat,
-            "longitude": item.lon,
-            "providers": providers
+            latitude: item.lat,
+            longitude: item.lon,
+            providers: providers
         }, response => {
             if (token !== root._weatherSerial)
                 return;
             root._weatherRequestId = null;
-            const cur = response && !response.error && response.result && response.result.forecast
-                ? response.result.forecast.current
-                : null;
+            const cur = response && !response.error ? response.result?.forecast?.current : null;
             if (cur && typeof cur.temperature_2m === "number" && isFinite(cur.temperature_2m)) {
-                const next = Object.assign({}, root.worldClockWeather || {});
-                next[item.id] = {
-                    tempC: Math.round(cur.temperature_2m),
-                    wCode: typeof cur.weather_code === "number" ? cur.weather_code : 0,
-                    isDay: cur.is_day != null ? Boolean(cur.is_day) : true,
-                    fetchedAtMs: Date.now()
-                };
-                root.worldClockWeather = next;
+                root.worldClockWeather = Object.assign({}, root.worldClockWeather || {}, {
+                    [item.id]: {
+                        tempC: Math.round(cur.temperature_2m),
+                        wCode: typeof cur.weather_code === "number" ? cur.weather_code : 0,
+                        isDay: cur.is_day != null ? Boolean(cur.is_day) : true,
+                        fetchedAtMs: Date.now()
+                    }
+                });
                 root.weatherRevision += 1;
             }
             root._drainWeatherQueue();
         }, 20000) ?? null;
 
-        if (root._weatherRequestId === null && root._weatherQueue.length > 0) {
+        if (root._weatherRequestId === null && root._weatherQueue.length > 0)
             root._drainWeatherQueue();
-        }
     }
 
     function _scheduleTimezoneRefresh(ianas) {
@@ -756,9 +463,8 @@ QtObject {
 
     function _runTimezoneRefresh(ianas) {
         root._timezoneRefreshBusy = true;
-        const cmd = ClockEngineMod.buildBatchedTimezoneCommand(ianas || []);
         const proc = _timezoneRefreshProcessComponent.createObject(root, {
-            command: cmd
+            command: ClockEngineMod.buildBatchedTimezoneCommand(ianas || [])
         });
         if (!proc) {
             root._timezoneRefreshBusy = false;
@@ -772,7 +478,7 @@ QtObject {
         const localIana = ClockEngineMod.parseLocalIanaFromTimezoneOutput(stdoutText || "");
         let localChanged = false;
         const localInfo = parsed[ClockEngineMod.LOCAL_TIMEZONE_KEY];
-        if (localInfo && localInfo.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
+        if (localInfo?.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
             root.localTimezoneAbbr = localInfo.abbr;
             localChanged = true;
         }
@@ -780,89 +486,19 @@ QtObject {
             root.localTimezoneIana = localIana;
             localChanged = true;
         }
-        if (localChanged) {
+        if (localChanged)
             root.stateRevision += 1;
-        }
+
         const cityOffsets = {};
         let hasCityOffsets = false;
-        const keys = Object.keys(parsed);
-        for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
+        for (const [key, val] of Object.entries(parsed)) {
             if (key !== ClockEngineMod.LOCAL_TIMEZONE_KEY) {
-                cityOffsets[key] = parsed[key];
+                cityOffsets[key] = val;
                 hasCityOffsets = true;
             }
         }
-        if (hasCityOffsets) {
-            dispatch({
-                type: "applyTimezoneOffsets",
-                offsets: cityOffsets
-            });
-        }
-    }
-
-    // Stopwatch commands (#4)
-    function stopwatchStart() {
-        return dispatch({ type: "stopwatchStart" });
-    }
-
-    function stopwatchPause() {
-        return dispatch({ type: "stopwatchPause" });
-    }
-
-    function stopwatchToggle() {
-        return dispatch({ type: "stopwatchToggle" });
-    }
-
-    function stopwatchLap() {
-        return dispatch({ type: "stopwatchLap" });
-    }
-
-    function stopwatchReset() {
-        return dispatch({ type: "stopwatchReset" });
-    }
-
-    function stopwatchCopyLaps() {
-        return dispatch({ type: "stopwatchCopyLaps" });
-    }
-
-    function getStopwatchElapsedMs(nowMs) {
-        const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
-        return ClockEngineMod.getStopwatchElapsedMs(root.stopwatch, effectiveNow);
-    }
-
-    // Pomodoro commands (#7)
-    function pomodoroStart() {
-        return dispatch({ type: "pomodoroStart" });
-    }
-
-    function pomodoroPause() {
-        return dispatch({ type: "pomodoroPause" });
-    }
-
-    function pomodoroToggle() {
-        return dispatch({ type: "pomodoroToggle" });
-    }
-
-    function pomodoroReset(resetCycle) {
-        const cmd = { type: "pomodoroReset" };
-        if (resetCycle === true)
-            cmd.resetCycle = true;
-        return dispatch(cmd);
-    }
-
-    function pomodoroSkip() {
-        return dispatch({ type: "pomodoroSkip" });
-    }
-
-    function getPomodoroRemainingMs(now) {
-        const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
-        return ClockEngineMod.getPomodoroRemainingMs(root.pomodoro, effectiveNow);
-    }
-
-    function getPomodoroProgress(now) {
-        const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
-        return ClockEngineMod.getPomodoroProgress(root.pomodoro, effectiveNow);
+        if (hasCityOffsets)
+            dispatch({ type: "applyTimezoneOffsets", offsets: cityOffsets });
     }
 
     function quickItems(projection, now) {
@@ -870,42 +506,27 @@ QtObject {
     }
 
     function getSurfaceProjection(now, pausedTimerId) {
-        const engine = _ensureEngine();
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
-        return engine.getSurfaceProjection(effectiveNow, root.use24HourClock, {
+        return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, {
             localTimezoneAbbr: root.localTimezoneAbbr,
             pausedTimerId: pausedTimerId
         });
     }
 
     function handleIpc(command, args) {
-        const engine = _ensureEngine();
-        const result = engine.handleIpc(
+        const result = _ensureEngine().handleIpc(
             command,
             Array.isArray(args) ? args : [],
             Date.now(),
             root.use24HourClock
         );
-        if (result && Array.isArray(result.effects) && result.effects.length > 0) {
+        if (result?.effects?.length > 0)
             _commitResult(result);
-        }
         return result ? result.response : "ERROR: IPC engine unavailable";
     }
 
-    function getStatusJson() {
-        return handleIpc("status", []);
-    }
-
-    onPluginServiceChanged: {
-        _loadPluginData();
-        _hydrateFromStorage();
-    }
-
-    onPluginIdChanged: {
-        _loadPluginData();
-        _hydrateFromStorage();
-    }
-
+    onPluginServiceChanged: { _loadPluginData(); _hydrateFromStorage(); }
+    onPluginIdChanged: { _loadPluginData(); _hydrateFromStorage(); }
     onPluginDataChanged: _syncSettings()
 
     Component.onCompleted: {
@@ -928,9 +549,8 @@ QtObject {
         function onPrimaryProviderChanged() {
             root.worldClockWeather = {};
             root.weatherRevision += 1;
-            if (root.activeSubTab === "worldClock") {
+            if (root.activeSubTab === "worldClock")
                 root.refreshWorldClockWeather(true);
-            }
         }
     }
 
@@ -938,29 +558,23 @@ QtObject {
         target: typeof DMSService !== "undefined" ? DMSService : null
         enabled: target !== null
         function onCapabilitiesChanged() {
-            if (root.activeSubTab === "worldClock" && Array.isArray(DMSService.capabilities) && DMSService.capabilities.includes("weather")) {
+            if (root.activeSubTab === "worldClock" && root._canFetchWeather())
                 root.refreshWorldClockWeather(false);
-            }
         }
     }
 
     readonly property Connections _pluginServiceConnections: Connections {
         target: root.pluginService
         enabled: root.pluginService !== null
-
         function onPluginDataChanged(changedPluginId) {
-            if (changedPluginId === root.pluginId) {
+            if (changedPluginId === root.pluginId)
                 root._loadPluginData();
-            }
         }
     }
 
     readonly property Connections _sessionDataConnections: Connections {
         target: SessionData
-
-        function onDoNotDisturbChanged() {
-            root._syncDndState();
-        }
+        function onDoNotDisturbChanged() { root._syncDndState(); }
     }
 
     readonly property Component _audioProcessComponent: Component {
@@ -970,9 +584,8 @@ QtObject {
             running: false
 
             onExited: (exitCode, exitStatus) => {
-                if (root._activeAudioProcess === audioProc) {
+                if (root._activeAudioProcess === audioProc)
                     root._activeAudioProcess = null;
-                }
                 const isCurrent = audioProc.playbackGen === root._audioPlaybackGen;
                 audioProc.destroy();
 
@@ -980,26 +593,22 @@ QtObject {
                     return;
 
                 if (exitCode !== 0) {
-                    // Fallback 1: pw-play -> paplay
                     if (!root._audioUsingFallbackPlayer) {
                         root._audioUsingFallbackPlayer = true;
                         root._launchAudioPlayback();
                         return;
                     }
-                    // Fallback 2: custom sound failed -> default freedesktop alarm sound
                     if (!root._audioUsingFallbackSound && root._audioSound !== root._defaultSoundPath) {
                         root._audioUsingFallbackPlayer = false;
                         root._audioUsingFallbackSound = true;
                         root._launchAudioPlayback();
                         return;
                     }
-                    // Give up cleanly without busy-looping
                     const failedAlertId = root._audioAlertId;
                     const failedMode = root._audioMode;
                     root._audioPlaying = false;
-                    if (failedMode === "chime" && failedAlertId) {
+                    if (failedMode === "chime" && failedAlertId)
                         root.dispatch({ type: "alertChimeFinished", alertId: failedAlertId });
-                    }
                     return;
                 }
 
@@ -1008,9 +617,8 @@ QtObject {
                 } else if (root._audioMode === "chime") {
                     const finishedAlertId = root._audioAlertId;
                     root._audioPlaying = false;
-                    if (finishedAlertId) {
+                    if (finishedAlertId)
                         root.dispatch({ type: "alertChimeFinished", alertId: finishedAlertId });
-                    }
                 }
             }
         }
@@ -1019,11 +627,7 @@ QtObject {
     readonly property Timer _audioLoopTimer: Timer {
         interval: 250
         repeat: false
-        onTriggered: {
-            if (root._audioPlaying && root._audioMode === "loop") {
-                root._launchAudioPlayback();
-            }
-        }
+        onTriggered: if (root._audioPlaying && root._audioMode === "loop") root._launchAudioPlayback()
     }
 
     readonly property Component _notifyProcessComponent: Component {
@@ -1040,7 +644,6 @@ QtObject {
                         return;
                     const entry = root._activeNotifications[notifyProc.alertId];
                     if (!entry || entry.process !== notifyProc) {
-                        // Dismissed or replaced while notify was still starting.
                         if (/^\d+$/.test(line)) {
                             root._dismissSystemNotification(notifyProc.alertId, Number(line));
                             notifyProc.running = false;
@@ -1076,22 +679,16 @@ QtObject {
         repeat: true
         running: true
         onTriggered: {
-            const engine = root._ensureEngine();
-            const result = engine.tick(Date.now());
-            if (result.effects.length > 0 || result.snapshot.hasActiveWork) {
+            const result = root._ensureEngine().tick(Date.now());
+            if (result.effects.length > 0 || result.snapshot.hasActiveWork)
                 root._commitResult(result);
-            }
         }
     }
 
     readonly property Component _timezoneRefreshProcessComponent: Component {
         Process {
             running: false
-
-            stdout: StdioCollector {
-                onStreamFinished: root._handleTimezoneRefreshOutput(text)
-            }
-
+            stdout: StdioCollector { onStreamFinished: root._handleTimezoneRefreshOutput(text) }
             onExited: (exitCode, exitStatus) => {
                 root._timezoneRefreshBusy = false;
                 if (root._pendingTimezoneIanas !== null) {
@@ -1104,57 +701,21 @@ QtObject {
         }
     }
 
-    // Quickshell IpcHandler enforces fixed arity on typed functions; pass "" for optional trailing args
-    // (e.g. `dms ipc call dmsClock openTab ""` or `dms ipc call dmsClock timerStart 300 ""`).
+    // Quickshell IpcHandler enforces fixed arity on typed functions; pass "" for optional trailing args.
     readonly property IpcHandler _ipcHandler: IpcHandler {
         target: "dmsClock"
 
-        function openTab(tab: string): string {
-            return root.handleIpc("openTab", [tab]);
-        }
-
-        function timerStart(duration: string, label: string): string {
-            return root.handleIpc("timerStart", [duration, label]);
-        }
-
-        function timerPauseAll(): string {
-            return root.handleIpc("timerPauseAll", []);
-        }
-
-        function stopwatchToggle(): string {
-            return root.handleIpc("stopwatchToggle", []);
-        }
-
-        function stopwatchLap(): string {
-            return root.handleIpc("stopwatchLap", []);
-        }
-
-        function stopwatchReset(): string {
-            return root.handleIpc("stopwatchReset", []);
-        }
-
-        function pomodoroToggle(): string {
-            return root.handleIpc("pomodoroToggle", []);
-        }
-
-        function pomodoroSkip(): string {
-            return root.handleIpc("pomodoroSkip", []);
-        }
-
-        function snooze(): string {
-            return root.handleIpc("snooze", []);
-        }
-
-        function dismiss(): string {
-            return root.handleIpc("dismiss", []);
-        }
-
-        function dismissAll(): string {
-            return root.handleIpc("dismissAll", []);
-        }
-
-        function status(): string {
-            return root.handleIpc("status", []);
-        }
+        function openTab(tab: string): string { return root.handleIpc("openTab", [tab]); }
+        function timerStart(duration: string, label: string): string { return root.handleIpc("timerStart", [duration, label]); }
+        function timerPauseAll(): string { return root.handleIpc("timerPauseAll", []); }
+        function stopwatchToggle(): string { return root.handleIpc("stopwatchToggle", []); }
+        function stopwatchLap(): string { return root.handleIpc("stopwatchLap", []); }
+        function stopwatchReset(): string { return root.handleIpc("stopwatchReset", []); }
+        function pomodoroToggle(): string { return root.handleIpc("pomodoroToggle", []); }
+        function pomodoroSkip(): string { return root.handleIpc("pomodoroSkip", []); }
+        function snooze(): string { return root.handleIpc("snooze", []); }
+        function dismiss(): string { return root.handleIpc("dismiss", []); }
+        function dismissAll(): string { return root.handleIpc("dismissAll", []); }
+        function status(): string { return root.handleIpc("status", []); }
     }
 }

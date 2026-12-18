@@ -16,9 +16,8 @@ PluginSettings {
     readonly property var liveData: SettingsData.pluginSettings[root.pluginId] ?? ({})
     property var discoveredSounds: []
     property int sectionIndex: 0
-    readonly property string selectedSection: sectionTabs[sectionIndex] ? sectionTabs[sectionIndex].value : "all"
+    readonly property string selectedSection: sectionTabs[sectionIndex]?.value ?? "all"
 
-    // Local preview tracking (used for per-mode button state and when daemon is not loaded)
     property string activePreviewMode: ""
     readonly property SoundPreview localPreview: SoundPreview {}
     readonly property bool isPreviewPlaying: daemon ? daemon.previewPlaying : localPreview.playing
@@ -43,106 +42,41 @@ PluginSettings {
         { label: I18n.trFor("dmsClock", "Critical"), value: "critical" }
     ]
 
-    onIsPreviewPlayingChanged: {
-        if (!isPreviewPlaying)
-            activePreviewMode = "";
-    }
+    onIsPreviewPlayingChanged: if (!isPreviewPlaying) activePreviewMode = ""
 
     function reloadChildrenRecursive(container) {
-        if (!container || !container.children)
-            return;
-        for (let i = 0; i < container.children.length; i++) {
-            const child = container.children[i];
-            if (!child)
-                continue;
-            if (typeof child.loadValue === "function") {
-                child.loadValue();
-            } else if (child.children && child.children.length > 0) {
-                reloadChildrenRecursive(child);
-            }
+        if (!container?.children) return;
+        for (const child of container.children) {
+            if (!child) continue;
+            if (typeof child.loadValue === "function") child.loadValue();
+            else if (child.children?.length > 0) reloadChildrenRecursive(child);
         }
     }
 
     function stopSoundPreview() {
         activePreviewMode = "";
-        if (daemon && typeof daemon.stopTestSound === "function") {
-            daemon.stopTestSound();
-        }
+        daemon?.stopTestSound();
         localPreview.stop();
     }
 
     function playSoundPreview(modeKey, resolvedPath) {
         const target = resolvedPath || modeKey || "alarm";
-        if (daemon)
-            daemon.testSound(target);
-        else
-            localPreview.play(target, null);
+        if (daemon) daemon.testSound(target);
+        else localPreview.play(target, null);
         activePreviewMode = modeKey || "";
     }
 
-    Component.onCompleted: {
-        soundDiscoveryProcess.running = true;
-    }
-
-    Component.onDestruction: {
-        localPreview.stop();
-    }
+    Component.onCompleted: soundDiscoveryProcess.running = true
+    Component.onDestruction: localPreview.stop()
 
     Process {
         id: soundDiscoveryProcess
         command: ["ls", "-1", SettingsMod.FREEDESKTOP_SOUND_DIR]
         running: false
-
         stdout: StdioCollector {
             onStreamFinished: {
-                const parsed = SettingsMod.parseDiscoveredSoundsOutput(
-                    text || "",
-                    SettingsMod.FREEDESKTOP_SOUND_DIR
-                );
-                if (parsed.length > 0) {
-                    root.discoveredSounds = parsed;
-                }
-            }
-        }
-    }
-
-    component SectionHeader: Row {
-        id: headerRow
-        required property string iconName
-        required property string title
-        property string subtitle: ""
-
-        width: parent.width
-        spacing: Theme.spacingS
-
-        DIcon {
-            anchors.verticalCenter: parent.verticalCenter
-            name: headerRow.iconName
-            size: Theme.iconSizeMedium
-            color: Theme.primary
-        }
-
-        Column {
-            width: parent.width - Theme.iconSizeMedium - Theme.spacingS
-            spacing: 1
-            anchors.verticalCenter: parent.verticalCenter
-
-            StyledText {
-                width: parent.width
-                text: headerRow.title
-                font.pixelSize: Theme.fontSizeLarge
-                font.weight: Theme.fontWeightMedium
-                color: Theme.surfaceText
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                width: parent.width
-                visible: headerRow.subtitle !== ""
-                text: headerRow.subtitle
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.surfaceVariantText
-                wrapMode: Text.WordWrap
+                const parsed = SettingsMod.parseDiscoveredSoundsOutput(text || "", SettingsMod.FREEDESKTOP_SOUND_DIR);
+                if (parsed.length > 0) root.discoveredSounds = parsed;
             }
         }
     }
@@ -158,6 +92,72 @@ PluginSettings {
         font.pixelSize: Theme.fontSizeSmall
         font.weight: Theme.fontWeightMedium
         color: Theme.surfaceVariantText
+    }
+
+    component SettingsCard: DCard {
+        id: card
+        required property string sectionId
+        required property string iconName
+        required property string title
+        property string subtitle: ""
+        default property alias body: cardBody.data
+
+        width: parent.width
+        pad: Theme.spacingL
+        visible: root.selectedSection === "all" || root.selectedSection === card.sectionId
+        implicitHeight: visible ? cardColumn.implicitHeight + pad * 2 : 0
+
+        function loadValue() { root.reloadChildrenRecursive(cardBody); }
+
+        Column {
+            id: cardColumn
+            width: parent.width
+            spacing: Theme.spacingM
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingS
+
+                DIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: card.iconName
+                    size: Theme.iconSizeMedium
+                    color: Theme.primary
+                }
+
+                Column {
+                    width: parent.width - Theme.iconSizeMedium - Theme.spacingS
+                    spacing: 1
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    StyledText {
+                        width: parent.width
+                        text: card.title
+                        font.pixelSize: Theme.fontSizeLarge
+                        font.weight: Theme.fontWeightMedium
+                        color: Theme.surfaceText
+                        elide: Text.ElideRight
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        visible: card.subtitle !== ""
+                        text: card.subtitle
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            SectionDivider {}
+
+            Column {
+                id: cardBody
+                width: parent.width
+                spacing: Theme.spacingM
+            }
+        }
     }
 
     component AlertModeControls: Column {
@@ -177,20 +177,11 @@ PluginSettings {
             const val = root.liveData[modeGroup.modeKey + "Sound"];
             return typeof val === "string" && val.length > 0 ? val : modeGroup.defaultSound;
         }
-
-        readonly property var resolvedSoundOptions: SettingsMod.buildSoundOptions(
-            root.discoveredSounds,
-            savedSoundValue
-        )
-
+        readonly property var resolvedSoundOptions: SettingsMod.buildSoundOptions(root.discoveredSounds, savedSoundValue)
         readonly property var soundResolution: SettingsMod.inspectSoundResolution(
-            {
-                sound: soundSetting.value,
-                customSoundPath: customSoundSetting.value
-            },
+            { sound: soundSetting.value, customSoundPath: customSoundSetting.value },
             modeGroup.modeKey
         )
-
         readonly property bool isModePreviewPlaying: root.isPreviewPlaying && root.activePreviewMode === modeGroup.modeKey
 
         function loadValue() {
@@ -248,46 +239,30 @@ PluginSettings {
                 spacing: Theme.spacingS
 
                 DIcon {
-                    name: modeGroup.soundResolution.customPathInvalid
-                        ? "warning"
-                        : (ringModeSetting.value === "silent" ? "notifications_off" : "volume_up")
+                    name: modeGroup.soundResolution.customPathInvalid ? "warning"
+                        : ringModeSetting.value === "silent" ? "notifications_off" : "volume_up"
                     size: Theme.iconSizeSmall
-                    color: modeGroup.soundResolution.customPathInvalid
-                        ? Theme.warning
-                        : Theme.primary
+                    color: modeGroup.soundResolution.customPathInvalid ? Theme.warning : Theme.primary
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
-                Column {
-                    width: Math.max(
-                        80,
-                        parent.width
-                            - Theme.iconSizeSmall
-                            - testBtn.width
-                            - (clearCustomBtn.visible ? clearCustomBtn.width + Theme.spacingS : 0)
-                            - Theme.spacingS * 2
-                    )
-                    spacing: 2
+                StyledText {
+                    width: Math.max(80, parent.width - Theme.iconSizeSmall - testBtn.width
+                        - (clearCustomBtn.visible ? clearCustomBtn.width + Theme.spacingS : 0) - Theme.spacingS * 2)
                     anchors.verticalCenter: parent.verticalCenter
-
-                    StyledText {
-                        width: parent.width
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.weight: Theme.fontWeightMedium
-                        color: modeGroup.soundResolution.customPathInvalid
-                            ? Theme.warning
-                            : Theme.surfaceText
-                        elide: Text.ElideMiddle
-                        text: {
-                            const label = SettingsMod.formatSoundPresetLabel(modeGroup.soundResolution.path);
-                            if (modeGroup.soundResolution.customPathInvalid)
-                                return I18n.trFor("dmsClock", "Invalid custom path — falling back to %1").arg(label);
-                            if (modeGroup.soundResolution.source === "custom")
-                                return I18n.trFor("dmsClock", "Custom sound: %1").arg(modeGroup.soundResolution.path);
-                            if (ringModeSetting.value === "silent")
-                                return I18n.trFor("dmsClock", "Silent mode (preview: %1)").arg(label);
-                            return I18n.trFor("dmsClock", "Active sound: %1").arg(label);
-                        }
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Theme.fontWeightMedium
+                    color: modeGroup.soundResolution.customPathInvalid ? Theme.warning : Theme.surfaceText
+                    elide: Text.ElideMiddle
+                    text: {
+                        const label = SettingsMod.formatSoundPresetLabel(modeGroup.soundResolution.path);
+                        if (modeGroup.soundResolution.customPathInvalid)
+                            return I18n.trFor("dmsClock", "Invalid custom path — falling back to %1").arg(label);
+                        if (modeGroup.soundResolution.source === "custom")
+                            return I18n.trFor("dmsClock", "Custom sound: %1").arg(modeGroup.soundResolution.path);
+                        if (ringModeSetting.value === "silent")
+                            return I18n.trFor("dmsClock", "Silent mode (preview: %1)").arg(label);
+                        return I18n.trFor("dmsClock", "Active sound: %1").arg(label);
                     }
                 }
 
@@ -316,14 +291,10 @@ PluginSettings {
                             root.stopSoundPreview();
                             return;
                         }
-                        if (typeof customSoundSetting.commit === "function") {
+                        if (typeof customSoundSetting.commit === "function")
                             customSoundSetting.commit();
-                        }
                         const latest = SettingsMod.inspectSoundResolution(
-                            {
-                                sound: soundSetting.value,
-                                customSoundPath: customSoundSetting.value
-                            },
+                            { sound: soundSetting.value, customSoundPath: customSoundSetting.value },
                             modeGroup.modeKey
                         );
                         root.playSoundPreview(modeGroup.modeKey, latest.path);
@@ -358,7 +329,6 @@ PluginSettings {
         }
     }
 
-    // Header
     Column {
         width: parent.width
         spacing: Theme.spacingXS
@@ -381,317 +351,219 @@ PluginSettings {
     }
 
     DFilterChips {
-        id: sectionFilter
         width: parent.width
         model: root.sectionTabs
         currentIndex: root.sectionIndex
         showCheck: false
-        onSelectionChanged: index => {
-            root.sectionIndex = index;
+        onSelectionChanged: index => { root.sectionIndex = index; }
+    }
+
+    SettingsCard {
+        sectionId: "general"
+        iconName: "widgets"
+        title: I18n.trFor("dmsClock", "General & Surfaces")
+        subtitle: I18n.trFor("dmsClock", "Clock display format, DankBar pill visibility, and optional Clock sub-tabs")
+
+        SelectionSetting {
+            settingKey: "timeFormatOverride"
+            label: I18n.trFor("dmsClock", "Time Format")
+            description: I18n.trFor("dmsClock", "Follow DMS system clock format or force 12-hour / 24-hour display")
+            defaultValue: "system"
+            options: [
+                { label: I18n.trFor("dmsClock", "Follow DMS"), value: "system" },
+                { label: I18n.trFor("dmsClock", "12-hour"), value: "12h" },
+                { label: I18n.trFor("dmsClock", "24-hour"), value: "24h" }
+            ]
+        }
+
+        SelectionSetting {
+            settingKey: "barVisibility"
+            label: I18n.trFor("dmsClock", "DankBar Pill Visibility")
+            description: I18n.trFor("dmsClock", "Control when the Clock pill appears in DankBar")
+            defaultValue: "auto"
+            options: [
+                { label: I18n.trFor("dmsClock", "Auto when active / ringing"), value: "auto" },
+                { label: I18n.trFor("dmsClock", "Always"), value: "always" },
+                { label: I18n.trFor("dmsClock", "Hidden"), value: "hidden" }
+            ]
+        }
+
+        ToggleSetting {
+            settingKey: "showWorldClockTab"
+            label: I18n.trFor("dmsClock", "Show World Clock Tab")
+            description: I18n.trFor("dmsClock", "Display the World Clock sub-tab inside the DDash Clock tab")
+            defaultValue: true
+        }
+
+        ToggleSetting {
+            settingKey: "showPomodoroTab"
+            label: I18n.trFor("dmsClock", "Show Pomodoro Tab")
+            description: I18n.trFor("dmsClock", "Display the Pomodoro focus sub-tab inside the DDash Clock tab")
+            defaultValue: true
         }
     }
 
-    // 1. General & Surfaces
-    DCard {
-        id: generalCard
-        width: parent.width
-        pad: Theme.spacingL
-        visible: root.selectedSection === "all" || root.selectedSection === "general"
-        implicitHeight: visible ? generalColumn.implicitHeight + pad * 2 : 0
+    SettingsCard {
+        sectionId: "alarm"
+        iconName: "alarm"
+        title: I18n.trFor("dmsClock", "Alarms")
+        subtitle: I18n.trFor("dmsClock", "Alert ring behavior, sound selection, snooze duration, and wake-from-sleep grace")
 
-        function loadValue() {
-            root.reloadChildrenRecursive(generalColumn);
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Alerts & sound") }
+
+        AlertModeControls {
+            modeKey: "alarm"
+            defaultRingMode: "loop"
+            defaultSound: "alarm-clock-elapsed"
+            defaultUrgency: "critical"
+            defaultBypassDnd: true
+            interactiveDescription: I18n.trFor("dmsClock", "Include Snooze and Dismiss action buttons on alarm notifications")
         }
 
-        Column {
-            id: generalColumn
-            width: parent.width
-            spacing: Theme.spacingM
+        SectionDivider {}
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Timing & wake recovery") }
 
-            SectionHeader {
-                iconName: "widgets"
-                title: I18n.trFor("dmsClock", "General & Surfaces")
-                subtitle: I18n.trFor("dmsClock", "Clock display format, DankBar pill visibility, and optional Clock sub-tabs")
-            }
+        SliderSetting {
+            settingKey: "snoozeDurationMinutes"
+            label: I18n.trFor("dmsClock", "Snooze Duration")
+            description: I18n.trFor("dmsClock", "Minutes to delay an alarm when snoozed")
+            defaultValue: 10
+            minimum: 1
+            maximum: 60
+            unit: " min"
+        }
 
-            SectionDivider {}
+        SliderSetting {
+            settingKey: "alarmAutoStopMinutes"
+            label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
+            description: I18n.trFor("dmsClock", "Automatically silence an unattended ringing alarm after this duration")
+            defaultValue: 5
+            minimum: 1
+            maximum: 60
+            unit: " min"
+        }
 
-            SelectionSetting {
-                settingKey: "timeFormatOverride"
-                label: I18n.trFor("dmsClock", "Time Format")
-                description: I18n.trFor("dmsClock", "Follow DMS system clock format or force 12-hour / 24-hour display")
-                defaultValue: "system"
-                options: [
-                    { label: I18n.trFor("dmsClock", "Follow DMS"), value: "system" },
-                    { label: I18n.trFor("dmsClock", "12-hour"), value: "12h" },
-                    { label: I18n.trFor("dmsClock", "24-hour"), value: "24h" }
-                ]
-            }
-
-            SelectionSetting {
-                settingKey: "barVisibility"
-                label: I18n.trFor("dmsClock", "DankBar Pill Visibility")
-                description: I18n.trFor("dmsClock", "Control when the Clock pill appears in DankBar")
-                defaultValue: "auto"
-                options: [
-                    { label: I18n.trFor("dmsClock", "Auto when active / ringing"), value: "auto" },
-                    { label: I18n.trFor("dmsClock", "Always"), value: "always" },
-                    { label: I18n.trFor("dmsClock", "Hidden"), value: "hidden" }
-                ]
-            }
-
-            ToggleSetting {
-                settingKey: "showWorldClockTab"
-                label: I18n.trFor("dmsClock", "Show World Clock Tab")
-                description: I18n.trFor("dmsClock", "Display the World Clock sub-tab inside the DDash Clock tab")
-                defaultValue: true
-            }
-
-            ToggleSetting {
-                settingKey: "showPomodoroTab"
-                label: I18n.trFor("dmsClock", "Show Pomodoro Tab")
-                description: I18n.trFor("dmsClock", "Display the Pomodoro focus sub-tab inside the DDash Clock tab")
-                defaultValue: true
-            }
+        SliderSetting {
+            settingKey: "missedAlarmGraceMinutes"
+            label: I18n.trFor("dmsClock", "Missed-Alarm Grace Window")
+            description: I18n.trFor("dmsClock", "Ring immediately if the system wakes within this window after a scheduled alarm; older alarms show a Missed Alarm notice (0 disables grace ringing)")
+            defaultValue: 5
+            minimum: 0
+            maximum: 60
+            unit: " min"
         }
     }
 
-    // 2. Alarms
-    DCard {
-        id: alarmCard
-        width: parent.width
-        pad: Theme.spacingL
-        visible: root.selectedSection === "all" || root.selectedSection === "alarm"
-        implicitHeight: visible ? alarmColumn.implicitHeight + pad * 2 : 0
+    SettingsCard {
+        sectionId: "timer"
+        iconName: "hourglass_bottom"
+        title: I18n.trFor("dmsClock", "Timers")
+        subtitle: I18n.trFor("dmsClock", "Countdown completion alerts, sound preview, safety timeout, and negative overtime")
 
-        function loadValue() {
-            root.reloadChildrenRecursive(alarmColumn);
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Alerts & sound") }
+
+        AlertModeControls {
+            modeKey: "timer"
+            defaultRingMode: "loop"
+            defaultSound: "alarm-clock-elapsed"
+            defaultUrgency: "normal"
+            defaultBypassDnd: false
+            interactiveDescription: I18n.trFor("dmsClock", "Include +1 min and Dismiss action buttons on timer notifications")
         }
 
-        Column {
-            id: alarmColumn
-            width: parent.width
-            spacing: Theme.spacingM
+        SectionDivider {}
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Behavior") }
 
-            SectionHeader {
-                iconName: "alarm"
-                title: I18n.trFor("dmsClock", "Alarms")
-                subtitle: I18n.trFor("dmsClock", "Alert ring behavior, sound selection, snooze duration, and wake-from-sleep grace")
-            }
+        SliderSetting {
+            settingKey: "timerAutoStopMinutes"
+            label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
+            description: I18n.trFor("dmsClock", "Automatically stop unattended ringing timer and Pomodoro alerts after this duration")
+            defaultValue: 5
+            minimum: 1
+            maximum: 60
+            unit: " min"
+        }
 
-            SectionDivider {}
-
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Alerts & sound")
-            }
-
-            AlertModeControls {
-                modeKey: "alarm"
-                defaultRingMode: "loop"
-                defaultSound: "alarm-clock-elapsed"
-                defaultUrgency: "critical"
-                defaultBypassDnd: true
-                interactiveDescription: I18n.trFor("dmsClock", "Include Snooze and Dismiss action buttons on alarm notifications")
-            }
-
-            SectionDivider {}
-
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Timing & wake recovery")
-            }
-
-            SliderSetting {
-                settingKey: "snoozeDurationMinutes"
-                label: I18n.trFor("dmsClock", "Snooze Duration")
-                description: I18n.trFor("dmsClock", "Minutes to delay an alarm when snoozed")
-                defaultValue: 10
-                minimum: 1
-                maximum: 60
-                unit: " min"
-            }
-
-            SliderSetting {
-                settingKey: "alarmAutoStopMinutes"
-                label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
-                description: I18n.trFor("dmsClock", "Automatically silence an unattended ringing alarm after this duration")
-                defaultValue: 5
-                minimum: 1
-                maximum: 60
-                unit: " min"
-            }
-
-            SliderSetting {
-                settingKey: "missedAlarmGraceMinutes"
-                label: I18n.trFor("dmsClock", "Missed-Alarm Grace Window")
-                description: I18n.trFor("dmsClock", "Ring immediately if the system wakes within this window after a scheduled alarm; older alarms show a Missed Alarm notice (0 disables grace ringing)")
-                defaultValue: 5
-                minimum: 0
-                maximum: 60
-                unit: " min"
-            }
+        ToggleSetting {
+            settingKey: "timerOvertimeEnabled"
+            label: I18n.trFor("dmsClock", "Count Negative Overtime")
+            description: I18n.trFor("dmsClock", "Show elapsed overtime (e.g. -00:15) while a completed timer is ringing")
+            defaultValue: true
         }
     }
 
-    // 3. Timers
-    DCard {
-        id: timerCard
-        width: parent.width
-        pad: Theme.spacingL
-        visible: root.selectedSection === "all" || root.selectedSection === "timer"
-        implicitHeight: visible ? timerColumn.implicitHeight + pad * 2 : 0
+    SettingsCard {
+        sectionId: "pomodoro"
+        iconName: "self_improvement"
+        title: I18n.trFor("dmsClock", "Pomodoro")
+        subtitle: I18n.trFor("dmsClock", "Focus and break intervals, cycle automation, auto Do Not Disturb, and completion alerts")
 
-        function loadValue() {
-            root.reloadChildrenRecursive(timerColumn);
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Focus & break cycle") }
+
+        SliderSetting {
+            settingKey: "pomodoroWorkMinutes"
+            label: I18n.trFor("dmsClock", "Work Duration")
+            description: I18n.trFor("dmsClock", "Length of each focused Work session")
+            defaultValue: 25
+            minimum: 1
+            maximum: 180
+            unit: " min"
         }
 
-        Column {
-            id: timerColumn
-            width: parent.width
-            spacing: Theme.spacingM
-
-            SectionHeader {
-                iconName: "hourglass_bottom"
-                title: I18n.trFor("dmsClock", "Timers")
-                subtitle: I18n.trFor("dmsClock", "Countdown completion alerts, sound preview, safety timeout, and negative overtime")
-            }
-
-            SectionDivider {}
-
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Alerts & sound")
-            }
-
-            AlertModeControls {
-                modeKey: "timer"
-                defaultRingMode: "loop"
-                defaultSound: "alarm-clock-elapsed"
-                defaultUrgency: "normal"
-                defaultBypassDnd: false
-                interactiveDescription: I18n.trFor("dmsClock", "Include +1 min and Dismiss action buttons on timer notifications")
-            }
-
-            SectionDivider {}
-
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Behavior")
-            }
-
-            SliderSetting {
-                settingKey: "timerAutoStopMinutes"
-                label: I18n.trFor("dmsClock", "Safety Auto-Stop Timeout")
-                description: I18n.trFor("dmsClock", "Automatically stop unattended ringing timer and Pomodoro alerts after this duration")
-                defaultValue: 5
-                minimum: 1
-                maximum: 60
-                unit: " min"
-            }
-
-            ToggleSetting {
-                settingKey: "timerOvertimeEnabled"
-                label: I18n.trFor("dmsClock", "Count Negative Overtime")
-                description: I18n.trFor("dmsClock", "Show elapsed overtime (e.g. -00:15) while a completed timer is ringing")
-                defaultValue: true
-            }
-        }
-    }
-
-    // 4. Pomodoro
-    DCard {
-        id: pomodoroCard
-        width: parent.width
-        pad: Theme.spacingL
-        visible: root.selectedSection === "all" || root.selectedSection === "pomodoro"
-        implicitHeight: visible ? pomodoroColumn.implicitHeight + pad * 2 : 0
-
-        function loadValue() {
-            root.reloadChildrenRecursive(pomodoroColumn);
+        SliderSetting {
+            settingKey: "pomodoroShortBreakMinutes"
+            label: I18n.trFor("dmsClock", "Short Break Duration")
+            description: I18n.trFor("dmsClock", "Length of Short Breaks between Work sessions")
+            defaultValue: 5
+            minimum: 1
+            maximum: 60
+            unit: " min"
         }
 
-        Column {
-            id: pomodoroColumn
-            width: parent.width
-            spacing: Theme.spacingM
+        SliderSetting {
+            settingKey: "pomodoroLongBreakMinutes"
+            label: I18n.trFor("dmsClock", "Long Break Duration")
+            description: I18n.trFor("dmsClock", "Length of the Long Break after completing a full Work cycle")
+            defaultValue: 15
+            minimum: 1
+            maximum: 90
+            unit: " min"
+        }
 
-            SectionHeader {
-                iconName: "self_improvement"
-                title: I18n.trFor("dmsClock", "Pomodoro")
-                subtitle: I18n.trFor("dmsClock", "Focus and break intervals, cycle automation, auto Do Not Disturb, and completion alerts")
-            }
+        SliderSetting {
+            settingKey: "pomodoroSessionsPerCycle"
+            label: I18n.trFor("dmsClock", "Sessions per Cycle")
+            description: I18n.trFor("dmsClock", "Completed Work sessions required before triggering a Long Break")
+            defaultValue: 4
+            minimum: 1
+            maximum: 12
+            unit: ""
+        }
 
-            SectionDivider {}
+        ToggleSetting {
+            settingKey: "pomodoroAutoAdvance"
+            label: I18n.trFor("dmsClock", "Auto-Advance Phases")
+            description: I18n.trFor("dmsClock", "Automatically start the next Work or Break phase as soon as the current phase completes")
+            defaultValue: false
+        }
 
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Focus & break cycle")
-            }
+        ToggleSetting {
+            settingKey: "pomodoroAutoDnd"
+            label: I18n.trFor("dmsClock", "Auto Do Not Disturb During Work")
+            description: I18n.trFor("dmsClock", "Enable DMS Do Not Disturb during active Work sessions and restore your prior DND state on pause, reset, or break")
+            defaultValue: false
+        }
 
-            SliderSetting {
-                settingKey: "pomodoroWorkMinutes"
-                label: I18n.trFor("dmsClock", "Work Duration")
-                description: I18n.trFor("dmsClock", "Length of each focused Work session")
-                defaultValue: 25
-                minimum: 1
-                maximum: 180
-                unit: " min"
-            }
+        SectionDivider {}
+        SubSectionLabel { text: I18n.trFor("dmsClock", "Alerts & sound") }
 
-            SliderSetting {
-                settingKey: "pomodoroShortBreakMinutes"
-                label: I18n.trFor("dmsClock", "Short Break Duration")
-                description: I18n.trFor("dmsClock", "Length of Short Breaks between Work sessions")
-                defaultValue: 5
-                minimum: 1
-                maximum: 60
-                unit: " min"
-            }
-
-            SliderSetting {
-                settingKey: "pomodoroLongBreakMinutes"
-                label: I18n.trFor("dmsClock", "Long Break Duration")
-                description: I18n.trFor("dmsClock", "Length of the Long Break after completing a full Work cycle")
-                defaultValue: 15
-                minimum: 1
-                maximum: 90
-                unit: " min"
-            }
-
-            SliderSetting {
-                settingKey: "pomodoroSessionsPerCycle"
-                label: I18n.trFor("dmsClock", "Sessions per Cycle")
-                description: I18n.trFor("dmsClock", "Completed Work sessions required before triggering a Long Break")
-                defaultValue: 4
-                minimum: 1
-                maximum: 12
-                unit: ""
-            }
-
-            ToggleSetting {
-                settingKey: "pomodoroAutoAdvance"
-                label: I18n.trFor("dmsClock", "Auto-Advance Phases")
-                description: I18n.trFor("dmsClock", "Automatically start the next Work or Break phase as soon as the current phase completes")
-                defaultValue: false
-            }
-
-            ToggleSetting {
-                settingKey: "pomodoroAutoDnd"
-                label: I18n.trFor("dmsClock", "Auto Do Not Disturb During Work")
-                description: I18n.trFor("dmsClock", "Enable DMS Do Not Disturb during active Work sessions and restore your prior DND state on pause, reset, or break")
-                defaultValue: false
-            }
-
-            SectionDivider {}
-
-            SubSectionLabel {
-                text: I18n.trFor("dmsClock", "Alerts & sound")
-            }
-
-            AlertModeControls {
-                modeKey: "pomodoro"
-                defaultRingMode: "chime"
-                defaultSound: "complete"
-                defaultUrgency: "normal"
-                defaultBypassDnd: false
-                interactiveDescription: I18n.trFor("dmsClock", "Include a Dismiss action button on Pomodoro phase completion notifications")
-            }
+        AlertModeControls {
+            modeKey: "pomodoro"
+            defaultRingMode: "chime"
+            defaultSound: "complete"
+            defaultUrgency: "normal"
+            defaultBypassDnd: false
+            interactiveDescription: I18n.trFor("dmsClock", "Include a Dismiss action button on Pomodoro phase completion notifications")
         }
     }
 }

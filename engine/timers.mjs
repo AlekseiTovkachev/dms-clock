@@ -1,173 +1,89 @@
-export const ONE_MINUTE_MS = 60 * 1000;
-function pad2(n) {
-    const s = String(Math.max(0, Math.floor(n)));
-    return s.length < 2 ? "0" + s : s;
-}
+export const ONE_MINUTE_MS = 60000;
+const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, "0");
 export function parseTimerDurationMs(spec) {
-    if (typeof spec !== "string") {
+    var _a;
+    if (typeof spec !== "string")
         return null;
-    }
     const trimmed = spec.trim().toLowerCase();
-    if (!trimmed) {
+    if (!trimmed)
         return null;
-    }
-    // HH:MM:SS or MM:SS
-    if (trimmed.indexOf(":") !== -1) {
+    if (trimmed.includes(":")) {
         const parts = trimmed.split(":");
-        if (parts.length !== 2 && parts.length !== 3) {
+        if ((parts.length !== 2 && parts.length !== 3) || !parts.every((p) => /^\d+$/.test(p)))
             return null;
-        }
-        const nums = [];
-        for (let i = 0; i < parts.length; i++) {
-            const part = parts[i];
-            if (!part || !/^\d+$/.test(part)) {
-                return null;
-            }
-            nums.push(parseInt(part, 10));
-        }
-        let totalSeconds = 0;
-        if (nums.length === 3) {
-            const hours = nums[0] || 0;
-            const mins = nums[1] || 0;
-            const secs = nums[2] || 0;
-            totalSeconds = hours * 3600 + mins * 60 + secs;
-        }
-        else {
-            const mins = nums[0] || 0;
-            const secs = nums[1] || 0;
-            totalSeconds = mins * 60 + secs;
-        }
+        const nums = parts.map((p) => parseInt(p, 10));
+        const totalSeconds = nums.length === 3
+            ? (nums[0] * 3600 + nums[1] * 60 + nums[2])
+            : (nums[0] * 60 + nums[1]);
         return totalSeconds > 0 ? totalSeconds * 1000 : null;
     }
-    // Plain numeric seconds (e.g. "90")
     if (/^\d+$/.test(trimmed)) {
         const seconds = parseInt(trimmed, 10);
         return seconds > 0 ? seconds * 1000 : null;
     }
-    // Shorthand units: "1h30m15s", "5m", "45s", "1h 20m"
-    const tokenRegex = /(\d+)\s*([hms])/g;
-    let totalSeconds = 0;
-    let matchedLength = 0;
-    let match = null;
     const compact = trimmed.replace(/\s+/g, "");
-    while ((match = tokenRegex.exec(compact)) !== null) {
-        const value = parseInt(match[1] || "0", 10);
-        const unit = match[2];
-        if (unit === "h") {
-            totalSeconds += value * 3600;
-        }
-        else if (unit === "m") {
-            totalSeconds += value * 60;
-        }
-        else if (unit === "s") {
-            totalSeconds += value;
-        }
-        matchedLength += match[0].length;
+    const mult = { h: 3600, m: 60, s: 1 };
+    const tokenRe = /(\d+)([hms])/g;
+    let totalSeconds = 0;
+    let matched = 0;
+    let m = null;
+    while ((m = tokenRe.exec(compact)) !== null) {
+        totalSeconds += parseInt(m[1], 10) * ((_a = mult[m[2]]) !== null && _a !== void 0 ? _a : 0);
+        matched += m[0].length;
     }
-    if (matchedLength !== compact.length || totalSeconds <= 0) {
-        return null;
-    }
-    return totalSeconds * 1000;
+    return matched === compact.length && totalSeconds > 0 ? totalSeconds * 1000 : null;
+}
+function formatSeconds(totalSeconds, forceHours = false) {
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const s = totalSeconds % 60;
+    return forceHours || h > 0 ? `${pad2(h)}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`;
 }
 export function formatTimerDuration(ms, forceHours) {
-    const safeMs = typeof ms === "number" && isFinite(ms) && ms > 0 ? ms : 0;
-    const totalSeconds = Math.ceil(safeMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-    if (forceHours || hours > 0) {
-        return pad2(hours) + ":" + pad2(minutes) + ":" + pad2(seconds);
-    }
-    return pad2(minutes) + ":" + pad2(seconds);
+    const safe = typeof ms === "number" && isFinite(ms) && ms > 0 ? ms : 0;
+    return formatSeconds(Math.ceil(safe / 1000), forceHours);
 }
 export function formatOvertimeDuration(overtimeMs) {
-    const safeMs = typeof overtimeMs === "number" && isFinite(overtimeMs) && overtimeMs > 0 ? overtimeMs : 0;
-    const totalSeconds = Math.floor(safeMs / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-    if (hours > 0) {
-        return "-" + pad2(hours) + ":" + pad2(minutes) + ":" + pad2(seconds);
-    }
-    return "-" + pad2(minutes) + ":" + pad2(seconds);
+    const safe = typeof overtimeMs === "number" && isFinite(overtimeMs) && overtimeMs > 0 ? overtimeMs : 0;
+    return "-" + formatSeconds(Math.floor(safe / 1000));
 }
 export function formatPresetDuration(durationMs) {
-    const totalSeconds = Math.max(1, Math.round(durationMs / 1000));
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
+    const total = Math.max(1, Math.round(durationMs / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
     const parts = [];
-    if (hours > 0) {
-        parts.push(hours + "h");
-    }
-    if (minutes > 0) {
-        parts.push(hours > 0 || seconds > 0 ? minutes + "m" : minutes + " min");
-    }
-    if (seconds > 0) {
-        parts.push(hours > 0 || minutes > 0 ? seconds + "s" : seconds + " sec");
-    }
+    if (h > 0)
+        parts.push(`${h}h`);
+    if (m > 0)
+        parts.push(h > 0 || s > 0 ? `${m}m` : `${m} min`);
+    if (s > 0)
+        parts.push(h > 0 || m > 0 ? `${s}s` : `${s} sec`);
     return parts.join(" ");
 }
 export function getTimerRemainingMs(timer, nowMs) {
-    if (timer.status === "running" && timer.endAtMs !== null) {
+    if (timer.status === "running" && timer.endAtMs !== null)
         return Math.max(0, timer.endAtMs - nowMs);
-    }
-    if (timer.status === "ringing") {
-        return 0;
-    }
-    return Math.max(0, timer.remainingMs);
+    return timer.status === "ringing" ? 0 : Math.max(0, timer.remainingMs);
 }
-export function getTimerOvertimeMs(timer, nowMs, overtimeEnabled) {
-    if (!overtimeEnabled || timer.status !== "ringing" || timer.expiredAtMs === null) {
-        return 0;
-    }
-    return Math.max(0, nowMs - timer.expiredAtMs);
-}
+export const getTimerOvertimeMs = (timer, nowMs, overtimeEnabled) => !overtimeEnabled || timer.status !== "ringing" || timer.expiredAtMs === null
+    ? 0
+    : Math.max(0, nowMs - timer.expiredAtMs);
 export function getTimerProgress(timer, nowMs) {
-    if (timer.durationMs <= 0) {
+    if (timer.durationMs <= 0 || timer.status === "ringing")
         return 0;
-    }
-    if (timer.status === "ringing") {
-        return 0;
-    }
-    const remaining = getTimerRemainingMs(timer, nowMs);
-    const ratio = remaining / timer.durationMs;
-    if (ratio < 0) {
-        return 0;
-    }
-    if (ratio > 1) {
-        return 1;
-    }
-    return ratio;
+    return Math.min(1, Math.max(0, getTimerRemainingMs(timer, nowMs) / timer.durationMs));
 }
-export function findTimerIndex(timers, id) {
-    for (let i = 0; i < timers.length; i++) {
-        const item = timers[i];
-        if (item && item.id === id) {
-            return i;
-        }
-    }
-    return -1;
-}
-export function findPresetById(presets, id) {
-    for (let i = 0; i < presets.length; i++) {
-        const item = presets[i];
-        if (item && item.id === id) {
-            return item;
-        }
-    }
-    return null;
-}
+export const findTimerIndex = (timers, id) => timers.findIndex((t) => t.id === id);
+export const findPresetById = (presets, id) => { var _a; return (_a = presets.find((p) => p.id === id)) !== null && _a !== void 0 ? _a : null; };
 export function startTimerItem(timers, params, nowMs) {
-    if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0) {
+    if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0)
         return null;
-    }
     const durationMs = Math.round(params.durationMs);
-    const label = typeof params.label === "string" ? params.label.trim() : "";
     const item = {
         id: params.id,
-        label: label,
-        durationMs: durationMs,
+        label: typeof params.label === "string" ? params.label.trim() : "",
+        durationMs,
         remainingMs: durationMs,
         status: "running",
         endAtMs: nowMs + durationMs,
@@ -177,28 +93,18 @@ export function startTimerItem(timers, params, nowMs) {
     return item;
 }
 export function pauseTimerItem(timers, id, nowMs) {
-    const idx = findTimerIndex(timers, id);
-    if (idx === -1) {
+    const timer = timers.find((t) => t.id === id);
+    if (!timer || timer.status !== "running")
         return false;
-    }
-    const timer = timers[idx];
-    if (!timer || timer.status !== "running") {
-        return false;
-    }
     timer.remainingMs = getTimerRemainingMs(timer, nowMs);
     timer.status = "paused";
     timer.endAtMs = null;
     return true;
 }
 export function resumeTimerItem(timers, id, nowMs) {
-    const idx = findTimerIndex(timers, id);
-    if (idx === -1) {
+    const timer = timers.find((t) => t.id === id);
+    if (!timer || (timer.status !== "paused" && timer.status !== "idle"))
         return false;
-    }
-    const timer = timers[idx];
-    if (!timer || (timer.status !== "paused" && timer.status !== "idle")) {
-        return false;
-    }
     const remaining = timer.remainingMs > 0 ? timer.remainingMs : timer.durationMs;
     timer.remainingMs = remaining;
     timer.status = "running";
@@ -207,17 +113,10 @@ export function resumeTimerItem(timers, id, nowMs) {
     return true;
 }
 export function addTimerDurationItem(timers, id, deltaMs, nowMs) {
-    const idx = findTimerIndex(timers, id);
-    if (idx === -1) {
+    const timer = timers.find((t) => t.id === id);
+    if (!timer)
         return { changed: false, wasRinging: false };
-    }
-    const timer = timers[idx];
-    if (!timer) {
-        return { changed: false, wasRinging: false };
-    }
-    const safeDelta = typeof deltaMs === "number" && isFinite(deltaMs) && deltaMs > 0
-        ? Math.round(deltaMs)
-        : ONE_MINUTE_MS;
+    const safeDelta = typeof deltaMs === "number" && isFinite(deltaMs) && deltaMs > 0 ? Math.round(deltaMs) : ONE_MINUTE_MS;
     if (timer.status === "ringing") {
         timer.status = "running";
         timer.remainingMs = safeDelta;
@@ -226,61 +125,39 @@ export function addTimerDurationItem(timers, id, deltaMs, nowMs) {
         timer.expiredAtMs = null;
         return { changed: true, wasRinging: true };
     }
-    if (timer.status === "running" && timer.endAtMs !== null) {
-        const currentRemaining = Math.max(0, timer.endAtMs - nowMs);
-        const nextRemaining = currentRemaining + safeDelta;
-        timer.endAtMs = nowMs + nextRemaining;
-        timer.remainingMs = nextRemaining;
-        if (nextRemaining > timer.durationMs) {
-            timer.durationMs = nextRemaining;
-        }
-        return { changed: true, wasRinging: false };
-    }
-    // paused or idle
-    const nextRemaining = Math.max(0, timer.remainingMs) + safeDelta;
-    timer.remainingMs = nextRemaining;
-    if (nextRemaining > timer.durationMs) {
-        timer.durationMs = nextRemaining;
-    }
+    const next = getTimerRemainingMs(timer, nowMs) + safeDelta;
+    timer.remainingMs = next;
+    timer.durationMs = Math.max(timer.durationMs, next);
+    if (timer.status === "running")
+        timer.endAtMs = nowMs + next;
     return { changed: true, wasRinging: false };
 }
 export function resetTimerItem(timers, id) {
-    const idx = findTimerIndex(timers, id);
-    if (idx === -1) {
+    const timer = timers.find((t) => t.id === id);
+    if (!timer)
         return { changed: false, wasRinging: false };
-    }
-    const timer = timers[idx];
-    if (!timer) {
-        return { changed: false, wasRinging: false };
-    }
     const wasRinging = timer.status === "ringing";
-    if (timer.status === "idle" &&
-        timer.remainingMs === timer.durationMs &&
-        timer.endAtMs === null &&
-        timer.expiredAtMs === null) {
+    if (timer.status === "idle" && timer.remainingMs === timer.durationMs && timer.endAtMs === null && timer.expiredAtMs === null) {
         return { changed: false, wasRinging: false };
     }
     timer.status = "idle";
     timer.remainingMs = timer.durationMs;
     timer.endAtMs = null;
     timer.expiredAtMs = null;
-    return { changed: true, wasRinging: wasRinging };
+    return { changed: true, wasRinging };
 }
 export function deleteTimerItem(timers, id) {
     const idx = findTimerIndex(timers, id);
-    if (idx === -1) {
+    if (idx === -1)
         return { changed: false, wasRinging: false };
-    }
-    const timer = timers[idx];
-    const wasRinging = Boolean(timer && timer.status === "ringing");
+    const wasRinging = timers[idx].status === "ringing";
     timers.splice(idx, 1);
-    return { changed: true, wasRinging: wasRinging };
+    return { changed: true, wasRinging };
 }
 export function pauseAllTimerItems(timers, nowMs) {
     let changed = false;
-    for (let i = 0; i < timers.length; i++) {
-        const timer = timers[i];
-        if (timer && timer.status === "running") {
+    for (const timer of timers) {
+        if (timer.status === "running") {
             timer.remainingMs = getTimerRemainingMs(timer, nowMs);
             timer.status = "paused";
             timer.endAtMs = null;
@@ -291,9 +168,8 @@ export function pauseAllTimerItems(timers, nowMs) {
 }
 export function collectExpiredRunningTimers(timers, nowMs) {
     const expired = [];
-    for (let i = 0; i < timers.length; i++) {
-        const timer = timers[i];
-        if (timer && timer.status === "running" && timer.endAtMs !== null && nowMs >= timer.endAtMs) {
+    for (const timer of timers) {
+        if (timer.status === "running" && timer.endAtMs !== null && nowMs >= timer.endAtMs) {
             timer.expiredAtMs = timer.endAtMs;
             timer.endAtMs = null;
             timer.remainingMs = 0;
@@ -304,55 +180,42 @@ export function collectExpiredRunningTimers(timers, nowMs) {
     return expired;
 }
 export function addTimerPresetItem(presets, params) {
-    if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0) {
+    if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0)
         return null;
-    }
     const durationMs = Math.round(params.durationMs);
     const rawLabel = typeof params.label === "string" ? params.label.trim() : "";
-    const preset = {
-        id: params.id,
-        label: rawLabel.length > 0 ? rawLabel : formatPresetDuration(durationMs),
-        durationMs: durationMs,
-    };
+    const preset = { id: params.id, label: rawLabel || formatPresetDuration(durationMs), durationMs };
     presets.push(preset);
     return preset;
 }
 export function updateTimerPresetItem(presets, params) {
-    for (let i = 0; i < presets.length; i++) {
-        const preset = presets[i];
-        if (!preset || preset.id !== params.id) {
-            continue;
+    const preset = findPresetById(presets, params.id);
+    if (!preset)
+        return false;
+    let changed = false;
+    if (params.durationMs !== undefined) {
+        if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0)
+            return false;
+        const nextDuration = Math.round(params.durationMs);
+        if (preset.durationMs !== nextDuration) {
+            preset.durationMs = nextDuration;
+            changed = true;
         }
-        let changed = false;
-        if (params.durationMs !== undefined) {
-            if (typeof params.durationMs !== "number" || !isFinite(params.durationMs) || params.durationMs <= 0) {
-                return false;
-            }
-            const nextDuration = Math.round(params.durationMs);
-            if (preset.durationMs !== nextDuration) {
-                preset.durationMs = nextDuration;
-                changed = true;
-            }
-        }
-        if (params.label !== undefined) {
-            const trimmed = typeof params.label === "string" ? params.label.trim() : "";
-            const nextLabel = trimmed.length > 0 ? trimmed : formatPresetDuration(preset.durationMs);
-            if (preset.label !== nextLabel) {
-                preset.label = nextLabel;
-                changed = true;
-            }
-        }
-        return changed;
     }
-    return false;
+    if (params.label !== undefined) {
+        const trimmed = typeof params.label === "string" ? params.label.trim() : "";
+        const nextLabel = trimmed || formatPresetDuration(preset.durationMs);
+        if (preset.label !== nextLabel) {
+            preset.label = nextLabel;
+            changed = true;
+        }
+    }
+    return changed;
 }
 export function deleteTimerPresetItem(presets, id) {
-    for (let i = 0; i < presets.length; i++) {
-        const preset = presets[i];
-        if (preset && preset.id === id) {
-            presets.splice(i, 1);
-            return true;
-        }
-    }
-    return false;
+    const idx = presets.findIndex((p) => p.id === id);
+    if (idx === -1)
+        return false;
+    presets.splice(idx, 1);
+    return true;
 }

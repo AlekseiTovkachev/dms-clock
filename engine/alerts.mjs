@@ -5,56 +5,32 @@ export const SILENT_AUDIO_STREAM = {
     sound: "",
     alertId: null,
 };
-function getModeSettings(sourceType, settings) {
-    if (sourceType === "alarm") {
-        return settings.alerts.alarm;
-    }
-    if (sourceType === "pomodoro") {
-        return settings.alerts.pomodoro;
-    }
-    return settings.alerts.timer;
-}
-function getAutoStopMs(sourceType, settings) {
-    const minutes = sourceType === "alarm" ? settings.alarmAutoStopMinutes : settings.timerAutoStopMinutes;
-    return Math.max(1, minutes) * 60 * 1000;
-}
-function computeEffectiveUrgency(urgency, bypassDnd, dndActive) {
-    if (!dndActive) {
-        return urgency;
-    }
-    if (bypassDnd) {
-        return "critical";
-    }
-    return urgency === "critical" ? "normal" : urgency;
-}
+const SOURCE_RANK = { alarm: 0, timer: 1, pomodoro: 2 };
+const RING_MODE_RANK = { loop: 0, chime: 1, silent: 2 };
+const computeEffectiveUrgency = (urgency, bypassDnd, dndActive) => !dndActive ? urgency : bypassDnd ? "critical" : urgency === "critical" ? "normal" : urgency;
 export function resolveAlertPolicy(sourceType, settings, dndActive) {
-    const modeSettings = getModeSettings(sourceType, settings);
-    const soundPath = resolveSoundPath(modeSettings, sourceType);
-    const effectiveAudioMode = modeSettings.ringMode === "silent" || (dndActive && !modeSettings.bypassDnd)
-        ? "silent"
-        : modeSettings.ringMode;
+    const mode = settings.alerts[sourceType];
+    const autoStopMinutes = sourceType === "alarm" ? settings.alarmAutoStopMinutes : settings.timerAutoStopMinutes;
     return {
-        ringMode: modeSettings.ringMode,
-        effectiveAudioMode: effectiveAudioMode,
-        soundPath: soundPath,
-        urgency: modeSettings.urgency,
-        effectiveUrgency: computeEffectiveUrgency(modeSettings.urgency, modeSettings.bypassDnd, dndActive),
-        bypassDnd: modeSettings.bypassDnd,
-        interactiveActions: modeSettings.interactiveActions,
-        autoStopMs: getAutoStopMs(sourceType, settings),
+        ringMode: mode.ringMode,
+        effectiveAudioMode: mode.ringMode === "silent" || (dndActive && !mode.bypassDnd) ? "silent" : mode.ringMode,
+        soundPath: resolveSoundPath(mode, sourceType),
+        urgency: mode.urgency,
+        effectiveUrgency: computeEffectiveUrgency(mode.urgency, mode.bypassDnd, dndActive),
+        bypassDnd: mode.bypassDnd,
+        interactiveActions: mode.interactiveActions,
+        autoStopMs: Math.max(1, autoStopMinutes) * 60000,
     };
 }
 export function createRingingAlert(input, settings, nowMs) {
     const policy = resolveAlertPolicy(input.sourceType, settings, false);
-    const startedAtMs = typeof input.startedAtMs === "number" && isFinite(input.startedAtMs)
-        ? input.startedAtMs
-        : nowMs;
+    const startedAtMs = typeof input.startedAtMs === "number" && isFinite(input.startedAtMs) ? input.startedAtMs : nowMs;
     return {
         id: input.id,
         sourceType: input.sourceType,
         sourceId: input.sourceId,
         label: typeof input.label === "string" ? input.label.trim() : "",
-        startedAtMs: startedAtMs,
+        startedAtMs,
         autoStopAtMs: startedAtMs + policy.autoStopMs,
         ringMode: policy.ringMode,
         sound: policy.soundPath,
@@ -63,69 +39,29 @@ export function createRingingAlert(input, settings, nowMs) {
         interactiveActions: policy.interactiveActions,
     };
 }
-export function getAlertNotificationTitle(sourceType) {
-    if (sourceType === "alarm") {
-        return "Alarm";
-    }
-    if (sourceType === "pomodoro") {
-        return "Pomodoro complete";
-    }
-    return "Timer finished";
-}
-export function getAlertNotificationBody(alert) {
-    if (alert.label && alert.label.trim().length > 0) {
-        return alert.label.trim();
-    }
-    if (alert.sourceType === "alarm") {
-        return "Alarm ringing";
-    }
-    if (alert.sourceType === "pomodoro") {
-        return "Session finished";
-    }
-    return "Countdown reached 00:00";
-}
+export const getAlertNotificationTitle = (sourceType) => sourceType === "alarm" ? "Alarm" : sourceType === "pomodoro" ? "Pomodoro complete" : "Timer finished";
+export const getAlertNotificationBody = (alert) => alert.label.trim() ||
+    (alert.sourceType === "alarm" ? "Alarm ringing" : alert.sourceType === "pomodoro" ? "Session finished" : "Countdown reached 00:00");
 export function getAlertNotificationActions(alert) {
-    if (!alert.interactiveActions) {
+    if (!alert.interactiveActions)
         return [];
-    }
-    if (alert.sourceType === "timer") {
-        return [
-            { id: "addMinute", label: "+1 min" },
-            { id: "dismiss", label: "Dismiss" },
-        ];
-    }
-    if (alert.sourceType === "alarm") {
-        return [
-            { id: "snooze", label: "Snooze" },
-            { id: "dismiss", label: "Dismiss" },
-        ];
-    }
+    if (alert.sourceType === "timer")
+        return [{ id: "addMinute", label: "+1 min" }, { id: "dismiss", label: "Dismiss" }];
+    if (alert.sourceType === "alarm")
+        return [{ id: "snooze", label: "Snooze" }, { id: "dismiss", label: "Dismiss" }];
     return [{ id: "dismiss", label: "Dismiss" }];
 }
-export function buildNotificationEffect(alert, dndActive) {
-    return {
-        type: "showNotification",
-        alertId: alert.id,
-        title: getAlertNotificationTitle(alert.sourceType),
-        body: getAlertNotificationBody(alert),
-        urgency: computeEffectiveUrgency(alert.urgency, alert.bypassDnd, dndActive),
-        actions: getAlertNotificationActions(alert),
-    };
-}
-function getSourceRank(sourceType) {
-    if (sourceType === "alarm") {
-        return 0;
-    }
-    if (sourceType === "timer") {
-        return 1;
-    }
-    return 2;
-}
-function compareAlerts(a, b) {
-    return getSourceRank(a.sourceType) - getSourceRank(b.sourceType) ||
-        a.startedAtMs - b.startedAtMs ||
-        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
+export const buildNotificationEffect = (alert, dndActive) => ({
+    type: "showNotification",
+    alertId: alert.id,
+    title: getAlertNotificationTitle(alert.sourceType),
+    body: getAlertNotificationBody(alert),
+    urgency: computeEffectiveUrgency(alert.urgency, alert.bypassDnd, dndActive),
+    actions: getAlertNotificationActions(alert),
+});
+const compareAlerts = (a, b) => SOURCE_RANK[a.sourceType] - SOURCE_RANK[b.sourceType] ||
+    a.startedAtMs - b.startedAtMs ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 export function selectPrimaryAlert(alerts, sourceFilter) {
     let best = null;
     for (const alert of alerts) {
@@ -136,50 +72,25 @@ export function selectPrimaryAlert(alerts, sourceFilter) {
     }
     return best;
 }
-function getRingModeAudioRank(ringMode) {
-    if (ringMode === "loop") {
-        return 0;
-    }
-    if (ringMode === "chime") {
-        return 1;
-    }
-    return 2;
-}
 export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodoroAutoDndOwned) {
     let best = null;
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (!alert) {
+    for (const alert of alerts) {
+        if (alert.ringMode === "silent")
             continue;
-        }
-        if (alert.ringMode === "silent") {
+        if (dndActive && !alert.bypassDnd && !(pomodoroAutoDndOwned === true && alert.sourceType === "pomodoro"))
             continue;
-        }
-        if (dndActive &&
-            !alert.bypassDnd &&
-            !(pomodoroAutoDndOwned === true && alert.sourceType === "pomodoro")) {
+        if (alert.ringMode === "chime" && (alert.chimeCompleted || (completedChimeIds === null || completedChimeIds === void 0 ? void 0 : completedChimeIds[alert.id]) === true))
             continue;
-        }
-        if (alert.ringMode === "chime" && (alert.chimeCompleted || (completedChimeIds === null || completedChimeIds === void 0 ? void 0 : completedChimeIds[alert.id]) === true)) {
-            continue;
-        }
         if (!best) {
             best = alert;
             continue;
         }
-        const modeDiff = getRingModeAudioRank(alert.ringMode) - getRingModeAudioRank(best.ringMode);
-        if (modeDiff < 0 || (modeDiff === 0 && compareAlerts(alert, best) < 0)) {
+        const modeDiff = RING_MODE_RANK[alert.ringMode] - RING_MODE_RANK[best.ringMode];
+        if (modeDiff < 0 || (modeDiff === 0 && compareAlerts(alert, best) < 0))
             best = alert;
-        }
     }
-    if (!best) {
-        return {
-            playing: false,
-            mode: "silent",
-            sound: "",
-            alertId: null,
-        };
-    }
+    if (!best)
+        return Object.assign({}, SILENT_AUDIO_STREAM);
     return {
         playing: true,
         mode: best.ringMode,
@@ -187,37 +98,7 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodor
         alertId: best.id,
     };
 }
-export function areAudioStreamsEqual(a, b) {
-    return (a.playing === b.playing &&
-        a.mode === b.mode &&
-        a.sound === b.sound &&
-        a.alertId === b.alertId);
-}
-export function collectExpiredAutoStopAlerts(alerts, nowMs) {
-    const expired = [];
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (alert && alert.autoStopAtMs !== null && nowMs >= alert.autoStopAtMs) {
-            expired.push(alert);
-        }
-    }
-    return expired;
-}
-export function findAlertIndexById(alerts, alertId) {
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (alert && alert.id === alertId) {
-            return i;
-        }
-    }
-    return -1;
-}
-export function findAlertBySource(alerts, sourceType, sourceId) {
-    for (let i = 0; i < alerts.length; i++) {
-        const alert = alerts[i];
-        if (alert && alert.sourceType === sourceType && alert.sourceId === sourceId) {
-            return alert;
-        }
-    }
-    return null;
-}
+export const areAudioStreamsEqual = (a, b) => a.playing === b.playing && a.mode === b.mode && a.sound === b.sound && a.alertId === b.alertId;
+export const collectExpiredAutoStopAlerts = (alerts, nowMs) => alerts.filter((a) => a.autoStopAtMs !== null && nowMs >= a.autoStopAtMs);
+export const findAlertIndexById = (alerts, alertId) => alerts.findIndex((a) => a.id === alertId);
+export const findAlertBySource = (alerts, sourceType, sourceId) => { var _a; return (_a = alerts.find((a) => a.sourceType === sourceType && a.sourceId === sourceId)) !== null && _a !== void 0 ? _a : null; };
