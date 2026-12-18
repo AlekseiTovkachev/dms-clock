@@ -1,0 +1,193 @@
+export type SubTabId = "alarm" | "worldClock" | "timer" | "stopwatch" | "pomodoro";
+
+export type AlertSourceType = "alarm" | "timer" | "pomodoro";
+
+export type RingMode = "loop" | "chime" | "silent";
+
+export type NotificationUrgency = "low" | "normal" | "critical";
+
+export type TimeFormatOverride = "system" | "24h" | "12h";
+
+export type BarVisibilityMode = "auto" | "always" | "hidden";
+
+export interface AlertModeSettings {
+  ringMode: RingMode;
+  sound: string;
+  customSoundPath: string;
+  urgency: NotificationUrgency;
+  interactiveActions: boolean;
+  bypassDnd: boolean;
+}
+
+export interface ClockSettings {
+  alerts: {
+    alarm: AlertModeSettings;
+    timer: AlertModeSettings;
+    pomodoro: AlertModeSettings;
+  };
+  snoozeDurationMinutes: number;
+  alarmAutoStopMinutes: number;
+  timerAutoStopMinutes: number;
+  missedAlarmGraceMinutes: number;
+  timerOvertimeEnabled: boolean;
+  pomodoroWorkMinutes: number;
+  pomodoroShortBreakMinutes: number;
+  pomodoroLongBreakMinutes: number;
+  pomodoroSessionsPerCycle: number;
+  pomodoroAutoAdvance: boolean;
+  pomodoroAutoDnd: boolean;
+  timeFormatOverride: TimeFormatOverride;
+  barVisibility: BarVisibilityMode;
+  showWorldClockTab: boolean;
+  showPomodoroTab: boolean;
+}
+
+export interface AlarmItem {
+  id: string;
+  label: string;
+  hour: number;
+  minute: number;
+  weekdays: number[];
+  enabled: boolean;
+  snoozeUntilMs: number | null;
+  lastTriggeredDateKey: string | null;
+}
+
+export interface WorldClockCity {
+  id: string;
+  city: string;
+  country: string;
+  iana: string;
+  offsetMinutes: number | null;
+  abbr: string;
+}
+
+export interface TimerPreset {
+  id: string;
+  label: string;
+  durationMs: number;
+}
+
+export type TimerStatus = "idle" | "running" | "paused" | "ringing";
+
+export interface TimerItem {
+  id: string;
+  label: string;
+  durationMs: number;
+  remainingMs: number;
+  status: TimerStatus;
+  endAtMs: number | null;
+  expiredAtMs: number | null;
+}
+
+export interface StopwatchLap {
+  index: number;
+  splitMs: number;
+  totalMs: number;
+}
+
+export interface StopwatchState {
+  running: boolean;
+  startedAtMs: number | null;
+  accumulatedMs: number;
+  laps: StopwatchLap[];
+}
+
+export type PomodoroPhase = "work" | "shortBreak" | "longBreak";
+export type PomodoroStatus = "idle" | "running" | "paused" | "ringing";
+
+export interface PomodoroState {
+  phase: PomodoroPhase;
+  status: PomodoroStatus;
+  completedWorkSessions: number;
+  durationMs: number;
+  remainingMs: number;
+  endAtMs: number | null;
+  priorDndState: boolean | null;
+}
+
+export interface RingingAlert {
+  id: string;
+  sourceType: AlertSourceType;
+  sourceId: string;
+  label: string;
+  startedAtMs: number;
+  autoStopAtMs: number | null;
+  ringMode: RingMode;
+  sound: string;
+  urgency: NotificationUrgency;
+  bypassDnd: boolean;
+  interactiveActions: boolean;
+}
+
+export interface ClockPersistedState {
+  schemaVersion: number;
+  activeSubTab: SubTabId;
+  alarms: AlarmItem[];
+  worldClocks: WorldClockCity[];
+  timerPresets: TimerPreset[];
+  timers: TimerItem[];
+  stopwatch: StopwatchState;
+  pomodoro: PomodoroState;
+  activeAlerts: RingingAlert[];
+}
+
+export interface NotificationAction {
+  id: string;
+  label: string;
+}
+
+export type EngineEffect =
+  | { type: "persistState"; state: ClockPersistedState }
+  | {
+      type: "syncAudio";
+      playing: boolean;
+      mode: RingMode;
+      sound: string;
+      alertId: string | null;
+    }
+  | {
+      type: "showNotification";
+      alertId: string;
+      title: string;
+      body: string;
+      urgency: NotificationUrgency;
+      actions: NotificationAction[];
+    }
+  | { type: "dismissNotification"; alertId: string }
+  | { type: "setDnd"; enabled: boolean }
+  | { type: "refreshTimezones"; ianas: string[] }
+  | { type: "copyClipboard"; text: string; toastMessage: string }
+  | { type: "openTab"; subTab?: SubTabId }
+  | {
+      type: "toast";
+      level: "info" | "warning" | "error";
+      message: string;
+      details?: string;
+    };
+
+export type EngineCommand =
+  | { type: "setActiveSubTab"; subTab: SubTabId }
+  | { type: "openTab"; subTab?: SubTabId };
+
+export interface ClockSnapshot {
+  nowMs: number;
+  state: ClockPersistedState;
+  settings: ClockSettings;
+  visibleSubTabs: SubTabId[];
+  activeSubTab: SubTabId;
+  ringingAlerts: RingingAlert[];
+  hasActiveWork: boolean;
+  barVisible: boolean;
+}
+
+export interface EngineActionResult {
+  snapshot: ClockSnapshot;
+  effects: EngineEffect[];
+}
+
+export interface ClockEngineOptions {
+  nowMs?: number;
+  rawSettings?: unknown;
+  rawState?: unknown;
+}
