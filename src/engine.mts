@@ -104,10 +104,19 @@ export {
 export {
   ALL_SUB_TABS,
   DEFAULT_SOUND_PRESETS,
+  FREEDESKTOP_SOUND_DIR,
+  buildSoundOptions,
   createDefaultSettings,
+  formatSoundPresetLabel,
+  getDefaultSoundPath,
   getVisibleSubTabs,
+  inspectSoundResolution,
+  isValidCustomSoundPath,
+  normalizeCustomSoundPath,
   normalizeSettings,
+  parseDiscoveredSoundsOutput,
   resolveSoundPath,
+  resolveTestSoundPath,
   resolveVisibleSubTab,
 } from "./settings.mjs";
 

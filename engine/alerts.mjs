@@ -29,7 +29,7 @@ function computeEffectiveUrgency(urgency, bypassDnd, dndActive) {
 }
 export function resolveAlertPolicy(sourceType, settings, dndActive) {
     const modeSettings = getModeSettings(sourceType, settings);
-    const soundPath = resolveSoundPath(modeSettings);
+    const soundPath = resolveSoundPath(modeSettings, sourceType);
     const effectiveAudioMode = modeSettings.ringMode === "silent" || (dndActive && !modeSettings.bypassDnd)
         ? "silent"
         : modeSettings.ringMode;
@@ -180,7 +180,7 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodor
     return {
         playing: true,
         mode: best.ringMode,
-        sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }),
+        sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }, best.sourceType),
         alertId: best.id,
     };
 }

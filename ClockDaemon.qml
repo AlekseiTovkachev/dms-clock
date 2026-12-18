@@ -29,6 +29,14 @@ QtObject {
     property int _audioPlaybackGen: 0
     property var _activeAudioProcess: null
 
+    // Settings sound preview state (isolated from active alert audio stream)
+    property bool previewPlaying: false
+    property string previewSoundPath: ""
+    property int _previewPlaybackGen: 0
+    property bool _previewUsingFallbackPlayer: false
+    property bool _previewUsingFallbackSound: false
+    property var _activePreviewProcess: null
+
     // Active interactive notification processes keyed by alertId
     property var _activeNotifications: ({})
 
@@ -172,6 +180,56 @@ QtObject {
         _audioUsingFallbackPlayer = false;
         _audioUsingFallbackSound = false;
         _launchAudioPlayback();
+    }
+
+    function stopTestSound() {
+        _previewPlaybackGen += 1;
+        previewPlaying = false;
+        previewSoundPath = "";
+        _previewUsingFallbackPlayer = false;
+        _previewUsingFallbackSound = false;
+        if (_activePreviewProcess) {
+            const proc = _activePreviewProcess;
+            _activePreviewProcess = null;
+            proc.running = false;
+        }
+    }
+
+    function _launchPreviewPlayback() {
+        if (!previewPlaying || !previewSoundPath)
+            return;
+        if (_activePreviewProcess) {
+            const prev = _activePreviewProcess;
+            _activePreviewProcess = null;
+            prev.running = false;
+        }
+        const soundPath = _previewUsingFallbackSound ? _defaultSoundPath : previewSoundPath;
+        const player = _previewUsingFallbackPlayer ? "paplay" : "pw-play";
+        _previewPlaybackGen += 1;
+        const proc = _previewAudioProcessComponent.createObject(root, {
+            playbackGen: _previewPlaybackGen,
+            command: [player, soundPath]
+        });
+        if (!proc) {
+            previewPlaying = false;
+            return;
+        }
+        _activePreviewProcess = proc;
+        proc.running = true;
+    }
+
+    function testSound(modeOrPath) {
+        const resolved = ClockEngineMod.resolveTestSoundPath(
+            modeOrPath || "alarm",
+            root.settings
+        );
+        stopTestSound();
+        previewPlaying = true;
+        previewSoundPath = resolved;
+        _previewUsingFallbackPlayer = false;
+        _previewUsingFallbackSound = false;
+        _launchPreviewPlayback();
+        return resolved;
     }
 
     function _resolveNotificationIcon(alertId) {
@@ -760,6 +818,7 @@ QtObject {
 
     Component.onDestruction: {
         _stopAudioImmediate();
+        stopTestSound();
         _cleanupAllNotifications();
     }
 
@@ -841,6 +900,57 @@ QtObject {
         onTriggered: {
             if (root._audioPlaying && root._audioMode === "loop") {
                 root._launchAudioPlayback();
+            }
+        }
+    }
+
+    readonly property Component _previewAudioProcessComponent: Component {
+        Process {
+            id: previewProc
+            property int playbackGen: 0
+            running: false
+
+            onExited: (exitCode, exitStatus) => {
+                if (root._activePreviewProcess === previewProc) {
+                    root._activePreviewProcess = null;
+                }
+                const isCurrent = previewProc.playbackGen === root._previewPlaybackGen;
+                previewProc.destroy();
+
+                if (!isCurrent || !root.previewPlaying)
+                    return;
+
+                if (exitCode !== 0) {
+                    if (!root._previewUsingFallbackPlayer) {
+                        root._previewUsingFallbackPlayer = true;
+                        root._launchPreviewPlayback();
+                        return;
+                    }
+                    if (!root._previewUsingFallbackSound && root.previewSoundPath !== root._defaultSoundPath) {
+                        root._previewUsingFallbackPlayer = false;
+                        root._previewUsingFallbackSound = true;
+                        ToastService.showWarning(
+                            I18n.tr("Could not play selected sound"),
+                            I18n.tr("Falling back to default alert sound"),
+                            "",
+                            "dmsClock"
+                        );
+                        root._launchPreviewPlayback();
+                        return;
+                    }
+                    root.previewPlaying = false;
+                    root.previewSoundPath = "";
+                    ToastService.showError(
+                        I18n.tr("Audio preview failed"),
+                        I18n.tr("Ensure pw-play or paplay is available"),
+                        "",
+                        "dmsClock"
+                    );
+                    return;
+                }
+
+                root.previewPlaying = false;
+                root.previewSoundPath = "";
             }
         }
     }

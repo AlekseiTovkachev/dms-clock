@@ -8,7 +8,7 @@ import { POMODORO_SOURCE_ID, completePomodoroIfExpired, getPomodoroPhaseDuration
 import { addAlarmItem, cancelAlarmSnoozeItem, deleteAlarmItem, evaluateDueAlarms, formatAlarmDisplayLabel, formatMissedAlarmBody, setAlarmSnoozeUntil, toggleAlarmItem, updateAlarmItem, } from "./alarms.mjs";
 export { ONE_MINUTE_MS, formatOvertimeDuration, formatPresetDuration, formatTimerDuration, getTimerOvertimeMs, getTimerProgress, getTimerRemainingMs, parseTimerDurationMs, } from "./timers.mjs";
 export { resolveAlertPolicy, resolveAudioStream, } from "./alerts.mjs";
-export { ALL_SUB_TABS, DEFAULT_SOUND_PRESETS, createDefaultSettings, getVisibleSubTabs, normalizeSettings, resolveSoundPath, resolveVisibleSubTab, } from "./settings.mjs";
+export { ALL_SUB_TABS, DEFAULT_SOUND_PRESETS, FREEDESKTOP_SOUND_DIR, buildSoundOptions, createDefaultSettings, formatSoundPresetLabel, getDefaultSoundPath, getVisibleSubTabs, inspectSoundResolution, isValidCustomSoundPath, normalizeCustomSoundPath, normalizeSettings, parseDiscoveredSoundsOutput, resolveSoundPath, resolveTestSoundPath, resolveVisibleSubTab, } from "./settings.mjs";
 export { STATE_SCHEMA_VERSION, createDefaultState, createDefaultTimerPresets, hydratePersistedState, } from "./state.mjs";
 export { LOCAL_TIMEZONE_KEY, WORLD_CLOCK_CATALOG, buildBatchedTimezoneCommand, computeLocalClockDisplay, computeWorldClockDisplay, findCatalogCityById, formatDayDelta, formatRelativeOffset, formatUtcOffset, getLocalOffsetMinutes, isValidIanaTimezone, parseBatchedTimezoneOutput, parseUtcOffsetString, resolveUse24HourClock, searchWorldClockCatalog, } from "./worldClock.mjs";
 export { formatStopwatchDuration, formatStopwatchLapsForClipboard, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";

@@ -55,7 +55,7 @@ export function resolveAlertPolicy(
   dndActive: boolean,
 ): ResolvedAlertPolicy {
   const modeSettings = getModeSettings(sourceType, settings);
-  const soundPath = resolveSoundPath(modeSettings);
+  const soundPath = resolveSoundPath(modeSettings, sourceType);
   const effectiveAudioMode: RingMode =
     modeSettings.ringMode === "silent" || (dndActive && !modeSettings.bypassDnd)
       ? "silent"
@@ -241,7 +241,7 @@ export function resolveAudioStream(
   return {
     playing: true,
     mode: best.ringMode,
-    sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }),
+    sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }, best.sourceType),
     alertId: best.id,
   };
 }

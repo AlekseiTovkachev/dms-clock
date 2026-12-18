@@ -1,3 +1,15 @@
+const AUDIO_EXTENSION_RE = /\.(oga|ogg|wav|mp3|flac|opus)$/i;
+const IGNORED_SYSTEM_SOUND_RE = /^(audio-channel-|audio-test-signal)/i;
+const PREFERRED_PRESET_ORDER = [
+    "alarm-clock-elapsed",
+    "complete",
+    "bell",
+    "phone-incoming-call",
+    "dialog-warning",
+    "dialog-information",
+    "message",
+    "message-new-instant",
+];
 export const ALL_SUB_TABS = [
     "alarm",
     "worldClock",
@@ -5,14 +17,16 @@ export const ALL_SUB_TABS = [
     "stopwatch",
     "pomodoro",
 ];
+export const FREEDESKTOP_SOUND_DIR = "/usr/share/sounds/freedesktop/stereo";
 export const DEFAULT_SOUND_PRESETS = {
-    "alarm-clock-elapsed": "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga",
-    complete: "/usr/share/sounds/freedesktop/stereo/complete.oga",
-    bell: "/usr/share/sounds/freedesktop/stereo/bell.oga",
-    "dialog-information": "/usr/share/sounds/freedesktop/stereo/dialog-information.oga",
-    "dialog-warning": "/usr/share/sounds/freedesktop/stereo/dialog-warning.oga",
-    message: "/usr/share/sounds/freedesktop/stereo/message.oga",
-    "phone-incoming-call": "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga",
+    "alarm-clock-elapsed": FREEDESKTOP_SOUND_DIR + "/alarm-clock-elapsed.oga",
+    complete: FREEDESKTOP_SOUND_DIR + "/complete.oga",
+    bell: FREEDESKTOP_SOUND_DIR + "/bell.oga",
+    "dialog-information": FREEDESKTOP_SOUND_DIR + "/dialog-information.oga",
+    "dialog-warning": FREEDESKTOP_SOUND_DIR + "/dialog-warning.oga",
+    message: FREEDESKTOP_SOUND_DIR + "/message.oga",
+    "message-new-instant": FREEDESKTOP_SOUND_DIR + "/message-new-instant.oga",
+    "phone-incoming-call": FREEDESKTOP_SOUND_DIR + "/phone-incoming-call.oga",
 };
 export function createDefaultSettings() {
     return {
@@ -176,18 +190,231 @@ export function resolveVisibleSubTab(requested, settings) {
     }
     return visible[0] || "alarm";
 }
-export function resolveSoundPath(config) {
-    const custom = typeof config.customSoundPath === "string" ? config.customSoundPath.trim() : "";
-    if (custom.length > 0) {
-        return custom;
+export function getDefaultSoundPath(sourceType) {
+    if (sourceType === "pomodoro") {
+        return DEFAULT_SOUND_PRESETS["complete"] || FREEDESKTOP_SOUND_DIR + "/complete.oga";
     }
-    const sound = typeof config.sound === "string" ? config.sound.trim() : "";
-    if (sound.indexOf("/") !== -1) {
-        return sound;
+    return (DEFAULT_SOUND_PRESETS["alarm-clock-elapsed"] ||
+        FREEDESKTOP_SOUND_DIR + "/alarm-clock-elapsed.oga");
+}
+export function normalizeCustomSoundPath(raw) {
+    if (typeof raw !== "string") {
+        return "";
     }
-    const preset = DEFAULT_SOUND_PRESETS[sound];
-    if (preset) {
-        return preset;
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+        return "";
     }
-    return DEFAULT_SOUND_PRESETS["alarm-clock-elapsed"] || "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
+    if (trimmed.indexOf("file://") === 0) {
+        let rest = trimmed.slice(7);
+        if (rest.indexOf("localhost/") === 0) {
+            rest = rest.slice(9);
+        }
+        try {
+            return decodeURIComponent(rest);
+        }
+        catch (_err) {
+            return rest;
+        }
+    }
+    return trimmed;
+}
+export function isValidCustomSoundPath(raw) {
+    const normalized = normalizeCustomSoundPath(raw);
+    if (normalized.length <= 1) {
+        return false;
+    }
+    if (normalized.charAt(0) !== "/" || normalized.charAt(normalized.length - 1) === "/") {
+        return false;
+    }
+    if (/[\0\r\n]/.test(normalized)) {
+        return false;
+    }
+    if (/(^|\/)\.\.?(\/|$)/.test(normalized)) {
+        return false;
+    }
+    return true;
+}
+export function inspectSoundResolution(config, sourceType) {
+    const rawCustom = typeof config.customSoundPath === "string" ? config.customSoundPath.trim() : "";
+    let customPathInvalid = false;
+    if (rawCustom.length > 0) {
+        if (isValidCustomSoundPath(rawCustom)) {
+            return {
+                path: normalizeCustomSoundPath(rawCustom),
+                source: "custom",
+                customPathInvalid: false,
+            };
+        }
+        customPathInvalid = true;
+    }
+    const rawSound = typeof config.sound === "string" ? config.sound.trim() : "";
+    if (rawSound.length > 0 && rawSound !== "custom") {
+        const preset = DEFAULT_SOUND_PRESETS[rawSound];
+        if (preset) {
+            return {
+                path: preset,
+                source: "preset",
+                customPathInvalid: customPathInvalid,
+            };
+        }
+        if ((rawSound.indexOf("/") !== -1 || rawSound.indexOf("file://") === 0) &&
+            isValidCustomSoundPath(rawSound)) {
+            return {
+                path: normalizeCustomSoundPath(rawSound),
+                source: "preset",
+                customPathInvalid: customPathInvalid,
+            };
+        }
+    }
+    return {
+        path: getDefaultSoundPath(sourceType),
+        source: "fallback",
+        customPathInvalid: customPathInvalid,
+    };
+}
+export function resolveSoundPath(config, sourceType) {
+    return inspectSoundResolution(config, sourceType).path;
+}
+export function resolveTestSoundPath(modeOrPath, settings) {
+    const key = typeof modeOrPath === "string" ? modeOrPath.trim() : "";
+    const effectiveSettings = settings || createDefaultSettings();
+    if (key === "alarm" || key === "timer" || key === "pomodoro") {
+        return resolveSoundPath(effectiveSettings.alerts[key], key);
+    }
+    return resolveSoundPath({ sound: key, customSoundPath: "" });
+}
+export function formatSoundPresetLabel(nameOrPath) {
+    if (typeof nameOrPath !== "string") {
+        return "";
+    }
+    const trimmed = nameOrPath.trim();
+    if (trimmed.length === 0) {
+        return "";
+    }
+    const slashIdx = trimmed.lastIndexOf("/");
+    const base = slashIdx >= 0 ? trimmed.slice(slashIdx + 1) : trimmed;
+    const stem = base.replace(AUDIO_EXTENSION_RE, "");
+    const parts = stem.split(/[-_\s]+/);
+    const words = [];
+    for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part) {
+            continue;
+        }
+        words.push(part.charAt(0).toUpperCase() + part.slice(1));
+    }
+    return words.join(" ") || base;
+}
+export function parseDiscoveredSoundsOutput(stdout, baseDir) {
+    if (typeof stdout !== "string" || stdout.trim().length === 0) {
+        return [];
+    }
+    const dir = typeof baseDir === "string" && baseDir.trim().length > 0
+        ? baseDir.trim().replace(/\/+$/, "")
+        : FREEDESKTOP_SOUND_DIR;
+    const lines = stdout.split(/\r?\n/);
+    const seen = {};
+    const entries = [];
+    for (let i = 0; i < lines.length; i++) {
+        const line = (lines[i] || "").trim();
+        if (line.length === 0) {
+            continue;
+        }
+        const fullPath = line.charAt(0) === "/" ? line : dir + "/" + line;
+        if (!isValidCustomSoundPath(fullPath)) {
+            continue;
+        }
+        const slashIdx = fullPath.lastIndexOf("/");
+        const fileName = slashIdx >= 0 ? fullPath.slice(slashIdx + 1) : fullPath;
+        if (!AUDIO_EXTENSION_RE.test(fileName)) {
+            continue;
+        }
+        const stem = fileName.replace(AUDIO_EXTENSION_RE, "");
+        if (IGNORED_SYSTEM_SOUND_RE.test(stem)) {
+            continue;
+        }
+        const knownPresetPath = DEFAULT_SOUND_PRESETS[stem];
+        const value = knownPresetPath === fullPath ? stem : fullPath;
+        if (seen[value]) {
+            continue;
+        }
+        seen[value] = true;
+        entries.push({
+            label: formatSoundPresetLabel(stem),
+            value: value,
+            path: fullPath,
+        });
+    }
+    entries.sort((a, b) => {
+        const rankA = PREFERRED_PRESET_ORDER.indexOf(a.value);
+        const rankB = PREFERRED_PRESET_ORDER.indexOf(b.value);
+        if (rankA !== -1 && rankB !== -1) {
+            return rankA - rankB;
+        }
+        if (rankA !== -1) {
+            return -1;
+        }
+        if (rankB !== -1) {
+            return 1;
+        }
+        return a.label.localeCompare(b.label);
+    });
+    return entries;
+}
+export function buildSoundOptions(discovered, currentValue) {
+    const options = [];
+    const seen = {};
+    const sourceList = Array.isArray(discovered) && discovered.length > 0 ? discovered : null;
+    if (sourceList) {
+        for (let i = 0; i < sourceList.length; i++) {
+            const item = sourceList[i];
+            if (!item || !item.value || seen[item.value]) {
+                continue;
+            }
+            seen[item.value] = true;
+            options.push({
+                label: item.label || formatSoundPresetLabel(item.value),
+                value: item.value,
+                path: item.path || resolveSoundPath({ sound: item.value, customSoundPath: "" }),
+            });
+        }
+    }
+    else {
+        for (let i = 0; i < PREFERRED_PRESET_ORDER.length; i++) {
+            const key = PREFERRED_PRESET_ORDER[i];
+            if (!key) {
+                continue;
+            }
+            const presetPath = DEFAULT_SOUND_PRESETS[key];
+            if (!presetPath || seen[key]) {
+                continue;
+            }
+            seen[key] = true;
+            options.push({
+                label: formatSoundPresetLabel(key),
+                value: key,
+                path: presetPath,
+            });
+        }
+    }
+    const saved = typeof currentValue === "string" ? currentValue.trim() : "";
+    if (saved.length > 0 && saved !== "custom" && !seen[saved]) {
+        if (DEFAULT_SOUND_PRESETS[saved]) {
+            options.push({
+                label: formatSoundPresetLabel(saved),
+                value: saved,
+                path: DEFAULT_SOUND_PRESETS[saved],
+            });
+        }
+        else if (isValidCustomSoundPath(saved)) {
+            const norm = normalizeCustomSoundPath(saved);
+            options.push({
+                label: formatSoundPresetLabel(norm),
+                value: norm,
+                path: norm,
+            });
+        }
+    }
+    return options;
 }
