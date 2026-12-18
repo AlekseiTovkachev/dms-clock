@@ -1,4 +1,5 @@
 import { createDefaultSettings, resolveVisibleSubTab } from "./settings.mjs";
+import { isValidIanaTimezone } from "./worldClock.mjs";
 export const STATE_SCHEMA_VERSION = 1;
 export function createDefaultTimerPresets() {
     return [
@@ -111,7 +112,7 @@ function sanitizeWorldClocks(raw) {
             !item["id"] ||
             typeof item["city"] !== "string" ||
             typeof item["iana"] !== "string" ||
-            !item["iana"]) {
+            !isValidIanaTimezone(item["iana"])) {
             continue;
         }
         result.push({

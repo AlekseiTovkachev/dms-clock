@@ -17,6 +17,14 @@ import {
   createDefaultState,
   hydratePersistedState,
 } from "./state.mjs";
+import {
+  addWorldClockCity,
+  applyWorldClockOffsets,
+  collectUniqueIanas,
+  getTimezoneRefreshBucket,
+  removeWorldClockCity,
+  reorderWorldClockCities,
+} from "./worldClock.mjs";
 
 export {
   ALL_SUB_TABS,
@@ -34,6 +42,24 @@ export {
   createDefaultTimerPresets,
   hydratePersistedState,
 } from "./state.mjs";
+
+export {
+  LOCAL_TIMEZONE_KEY,
+  WORLD_CLOCK_CATALOG,
+  buildBatchedTimezoneCommand,
+  computeLocalClockDisplay,
+  computeWorldClockDisplay,
+  findCatalogCityById,
+  formatDayDelta,
+  formatRelativeOffset,
+  formatUtcOffset,
+  getLocalOffsetMinutes,
+  isValidIanaTimezone,
+  parseBatchedTimezoneOutput,
+  parseUtcOffsetString,
+  resolveUse24HourClock,
+  searchWorldClockCatalog,
+} from "./worldClock.mjs";
 
 function computeHasActiveWork(state: ClockPersistedState): boolean {
   if (state.activeAlerts.length > 0) {
@@ -68,10 +94,12 @@ export class ClockEngine {
   private _settings: ClockSettings;
   private _state: ClockPersistedState;
   private _nowMs: number;
+  private _lastTimezoneBucket: number;
 
   constructor(options?: ClockEngineOptions) {
     const opts = options || {};
     this._nowMs = typeof opts.nowMs === "number" && isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+    this._lastTimezoneBucket = getTimezoneRefreshBucket(this._nowMs);
     this._settings = normalizeSettings(opts.rawSettings);
     this._state =
       opts.rawState !== undefined
@@ -107,10 +135,16 @@ export class ClockEngine {
   public hydrateState(rawState: unknown, nowMs?: number): EngineActionResult {
     const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
     this._nowMs = effectiveNow;
+    this._lastTimezoneBucket = getTimezoneRefreshBucket(effectiveNow);
     this._state = hydratePersistedState(rawState, this._settings);
+    const effects: EngineEffect[] = [];
+    const ianas = collectUniqueIanas(this._state.worldClocks);
+    if (ianas.length > 0) {
+      effects.push({ type: "refreshTimezones", ianas: ianas });
+    }
     return {
       snapshot: this.getSnapshot(effectiveNow),
-      effects: [],
+      effects: effects,
     };
   }
 
@@ -144,9 +178,18 @@ export class ClockEngine {
     if (typeof nowMs === "number" && isFinite(nowMs)) {
       this._nowMs = nowMs;
     }
+    const effects: EngineEffect[] = [];
+    const currentBucket = getTimezoneRefreshBucket(this._nowMs);
+    if (currentBucket !== this._lastTimezoneBucket) {
+      this._lastTimezoneBucket = currentBucket;
+      const ianas = collectUniqueIanas(this._state.worldClocks);
+      if (ianas.length > 0) {
+        effects.push({ type: "refreshTimezones", ianas: ianas });
+      }
+    }
     return {
       snapshot: this.getSnapshot(this._nowMs),
-      effects: [],
+      effects: effects,
     };
   }
 
@@ -174,6 +217,34 @@ export class ClockEngine {
           }
         }
         effects.push({ type: "openTab", subTab: targetTab });
+        break;
+      }
+      case "addWorldClock": {
+        if (addWorldClockCity(this._state.worldClocks, command.catalogId, command.city)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+          const ianas = collectUniqueIanas(this._state.worldClocks);
+          if (ianas.length > 0) {
+            effects.push({ type: "refreshTimezones", ianas: ianas });
+          }
+        }
+        break;
+      }
+      case "removeWorldClock": {
+        if (removeWorldClockCity(this._state.worldClocks, command.id)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "reorderWorldClock": {
+        if (reorderWorldClockCities(this._state.worldClocks, command.fromIndex, command.toIndex)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "applyTimezoneOffsets": {
+        if (applyWorldClockOffsets(this._state.worldClocks, command.offsets)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
         break;
       }
     }
