@@ -168,7 +168,13 @@ export type EngineEffect =
 
 export type EngineCommand =
   | { type: "setActiveSubTab"; subTab: SubTabId }
-  | { type: "openTab"; subTab?: SubTabId };
+  | { type: "openTab"; subTab?: SubTabId }
+  | { type: "stopwatchStart" }
+  | { type: "stopwatchPause" }
+  | { type: "stopwatchToggle" }
+  | { type: "stopwatchLap" }
+  | { type: "stopwatchReset" }
+  | { type: "stopwatchCopyLaps" };
 
 export interface ClockSnapshot {
   nowMs: number;
