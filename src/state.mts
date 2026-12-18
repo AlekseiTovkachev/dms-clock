@@ -15,6 +15,7 @@ import type {
   WorldClockCity,
 } from "./types.mjs";
 import { createDefaultSettings, resolveVisibleSubTab } from "./settings.mjs";
+import { isValidIanaTimezone } from "./worldClock.mjs";
 
 export const STATE_SCHEMA_VERSION = 1;
 
@@ -142,7 +143,7 @@ function sanitizeWorldClocks(raw: unknown): WorldClockCity[] {
       !item["id"] ||
       typeof item["city"] !== "string" ||
       typeof item["iana"] !== "string" ||
-      !item["iana"]
+      !isValidIanaTimezone(item["iana"])
     ) {
       continue;
     }
@@ -231,8 +232,10 @@ function sanitizeStopwatch(raw: unknown): StopwatchState {
       if (!isRecord(lap)) {
         continue;
       }
+      const fallbackIndex = laps.length + 1;
+      const rawIndex = Math.floor(readPositiveNumber(lap["index"], fallbackIndex));
       laps.push({
-        index: readPositiveNumber(lap["index"], i + 1),
+        index: rawIndex > 0 ? rawIndex : fallbackIndex,
         splitMs: readNonNegativeNumber(lap["splitMs"], 0),
         totalMs: readNonNegativeNumber(lap["totalMs"], 0),
       });

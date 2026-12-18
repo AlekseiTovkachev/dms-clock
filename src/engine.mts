@@ -47,6 +47,22 @@ import {
   startTimerItem,
   updateTimerPresetItem,
 } from "./timers.mjs";
+import {
+  addWorldClockCity,
+  applyWorldClockOffsets,
+  collectUniqueIanas,
+  getTimezoneRefreshBucket,
+  removeWorldClockCity,
+  reorderWorldClockCities,
+} from "./worldClock.mjs";
+import {
+  formatStopwatchLapsForClipboard,
+  pauseStopwatch,
+  recordStopwatchLap,
+  resetStopwatch,
+  startStopwatch,
+  toggleStopwatch,
+} from "./stopwatch.mjs";
 
 export {
   ONE_MINUTE_MS,
@@ -80,6 +96,31 @@ export {
   createDefaultTimerPresets,
   hydratePersistedState,
 } from "./state.mjs";
+
+export {
+  LOCAL_TIMEZONE_KEY,
+  WORLD_CLOCK_CATALOG,
+  buildBatchedTimezoneCommand,
+  computeLocalClockDisplay,
+  computeWorldClockDisplay,
+  findCatalogCityById,
+  formatDayDelta,
+  formatRelativeOffset,
+  formatUtcOffset,
+  getLocalOffsetMinutes,
+  isValidIanaTimezone,
+  parseBatchedTimezoneOutput,
+  parseUtcOffsetString,
+  resolveUse24HourClock,
+  searchWorldClockCatalog,
+} from "./worldClock.mjs";
+
+export {
+  formatStopwatchDuration,
+  formatStopwatchLapsForClipboard,
+  getCurrentLapSplitMs,
+  getStopwatchElapsedMs,
+} from "./stopwatch.mjs";
 
 function computeHasActiveWork(state: ClockPersistedState): boolean {
   if (state.activeAlerts.length > 0) {
@@ -118,6 +159,7 @@ export class ClockEngine {
   private _dndActive: boolean;
   private _lastAudioStream: AudioStreamState;
   private _completedChimeIds: Record<string, boolean>;
+  private _lastTimezoneBucket: number;
 
   constructor(options?: ClockEngineOptions) {
     const opts = options || {};
@@ -131,6 +173,7 @@ export class ClockEngine {
       alertId: SILENT_AUDIO_STREAM.alertId,
     };
     this._completedChimeIds = {};
+    this._lastTimezoneBucket = getTimezoneRefreshBucket(this._nowMs);
     this._settings = normalizeSettings(opts.rawSettings);
     this._state =
       opts.rawState !== undefined
@@ -269,6 +312,7 @@ export class ClockEngine {
   public hydrateState(rawState: unknown, nowMs?: number): EngineActionResult {
     const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
     this._nowMs = effectiveNow;
+    this._lastTimezoneBucket = getTimezoneRefreshBucket(effectiveNow);
     this._completedChimeIds = {};
     this._lastAudioStream = {
       playing: SILENT_AUDIO_STREAM.playing,
@@ -280,6 +324,11 @@ export class ClockEngine {
 
     const effects: EngineEffect[] = [];
     let mutated = false;
+
+    const ianas = collectUniqueIanas(this._state.worldClocks);
+    if (ianas.length > 0) {
+      effects.push({ type: "refreshTimezones", ianas: ianas });
+    }
 
     // 1. Auto-stop any persisted alerts whose safety timeout already elapsed while offline
     const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
@@ -372,7 +421,6 @@ export class ClockEngine {
     if (mutated) {
       effects.push({ type: "persistState", state: this.serializeState() });
     }
-
     return {
       snapshot: this.getSnapshot(effectiveNow),
       effects: effects,
@@ -412,6 +460,15 @@ export class ClockEngine {
     const effectiveNow = this._nowMs;
     const effects: EngineEffect[] = [];
     let mutated = false;
+
+    const currentBucket = getTimezoneRefreshBucket(effectiveNow);
+    if (currentBucket !== this._lastTimezoneBucket) {
+      this._lastTimezoneBucket = currentBucket;
+      const ianas = collectUniqueIanas(this._state.worldClocks);
+      if (ianas.length > 0) {
+        effects.push({ type: "refreshTimezones", ianas: ianas });
+      }
+    }
 
     const expiredTimers = collectExpiredRunningTimers(this._state.timers, effectiveNow);
     for (let i = 0; i < expiredTimers.length; i++) {
@@ -482,6 +539,7 @@ export class ClockEngine {
         effects.push({ type: "openTab", subTab: targetTab });
         break;
       }
+      // Timers (#3)
       case "startTimer": {
         const timerId =
           typeof command.id === "string" && command.id.trim().length > 0
@@ -597,6 +655,7 @@ export class ClockEngine {
         }
         break;
       }
+      // Shared Alert Engine (#3)
       case "enqueueAlert": {
         const beforeLen = this._state.activeAlerts.length;
         this._enqueueAlert(
@@ -682,6 +741,95 @@ export class ClockEngine {
         if (nextDnd !== this._dndActive) {
           this._dndActive = nextDnd;
           this._syncAudioEffect(effects, false);
+        }
+        break;
+      }
+      // World Clock (#5)
+      case "addWorldClock": {
+        if (addWorldClockCity(this._state.worldClocks, command.catalogId, command.city)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+          const ianas = collectUniqueIanas(this._state.worldClocks);
+          if (ianas.length > 0) {
+            effects.push({ type: "refreshTimezones", ianas: ianas });
+          }
+        }
+        break;
+      }
+      case "removeWorldClock": {
+        if (removeWorldClockCity(this._state.worldClocks, command.id)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "reorderWorldClock": {
+        if (reorderWorldClockCities(this._state.worldClocks, command.fromIndex, command.toIndex)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "applyTimezoneOffsets": {
+        if (applyWorldClockOffsets(this._state.worldClocks, command.offsets)) {
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      // Stopwatch (#4)
+      case "stopwatchStart": {
+        const res = startStopwatch(this._state.stopwatch, effectiveNow);
+        if (res.changed) {
+          this._state.stopwatch = res.state;
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "stopwatchPause": {
+        const res = pauseStopwatch(this._state.stopwatch, effectiveNow);
+        if (res.changed) {
+          this._state.stopwatch = res.state;
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "stopwatchToggle": {
+        const res = toggleStopwatch(this._state.stopwatch, effectiveNow);
+        if (res.changed) {
+          this._state.stopwatch = res.state;
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "stopwatchLap": {
+        const res = recordStopwatchLap(this._state.stopwatch, effectiveNow);
+        if (res.changed) {
+          this._state.stopwatch = res.state;
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "stopwatchReset": {
+        const res = resetStopwatch(this._state.stopwatch);
+        if (res.changed) {
+          this._state.stopwatch = res.state;
+          effects.push({ type: "persistState", state: this.serializeState() });
+        }
+        break;
+      }
+      case "stopwatchCopyLaps": {
+        const laps = this._state.stopwatch.laps;
+        if (laps.length > 0) {
+          const text = formatStopwatchLapsForClipboard(laps);
+          if (text) {
+            const count = laps.length;
+            const toastMessage =
+              count === 1
+                ? "Copied 1 lap to clipboard"
+                : "Copied " + String(count) + " laps to clipboard";
+            effects.push({
+              type: "copyClipboard",
+              text: text,
+              toastMessage: toastMessage,
+            });
+          }
         }
         break;
       }

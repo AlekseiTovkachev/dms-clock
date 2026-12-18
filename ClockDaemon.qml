@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Common
 import qs.Services
@@ -34,24 +35,27 @@ QtObject {
     readonly property string _defaultSoundPath: "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
 
     readonly property var clockState: snapshot ? snapshot.state : null
+    readonly property var stopwatch: clockState ? clockState.stopwatch : null
+    readonly property bool stopwatchRunning: stopwatch ? stopwatch.running === true : false
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
     readonly property var timers: clockState ? (clockState.timers || []) : []
     readonly property var timerPresets: clockState ? (clockState.timerPresets || []) : []
+    readonly property var worldClocks: clockState ? clockState.worldClocks : []
     readonly property var ringingAlerts: snapshot ? snapshot.ringingAlerts : []
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot ? snapshot.hasActiveWork : false
     readonly property bool barVisible: snapshot ? snapshot.barVisible : false
     readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
-    readonly property bool use24HourClock: {
-        const override = settings ? settings.timeFormatOverride : "system";
-        if (override === "24h")
-            return true;
-        if (override === "12h")
-            return false;
-        return SettingsData.use24HourClock;
-    }
+    property string localTimezoneAbbr: ""
+    property bool _timezoneRefreshBusy: false
+    property var _pendingTimezoneIanas: null
+    property bool _localTimezoneProbed: false
+    readonly property bool use24HourClock: ClockEngineMod.resolveUse24HourClock(
+        settings ? settings.timeFormatOverride : "system",
+        SettingsData.use24HourClock
+    )
 
     function _loadPluginData() {
         if (!root.pluginService || !root.pluginId) {
@@ -86,6 +90,9 @@ QtObject {
         const saved = root.pluginService.loadPluginState(root.pluginId, "clockState", null);
         const result = engine.hydrateState(saved, Date.now());
         _commitResult(result);
+        if (!_localTimezoneProbed) {
+            _scheduleTimezoneRefresh([]);
+        }
     }
 
     function _syncSettings() {
@@ -317,10 +324,19 @@ QtObject {
                     ToastService.showInfo(effect.message, effect.details || "", "", "dmsClock");
                 }
                 break;
-            case "setDnd":
             case "refreshTimezones":
+                _scheduleTimezoneRefresh(effect.ianas || []);
+                break;
             case "copyClipboard":
-                // Handled by feature slices (#4-#7)
+                if (effect.text) {
+                    Quickshell.execDetached([Proc.dmsBin || "dms", "cl", "copy", "--", effect.text]);
+                    if (effect.toastMessage) {
+                        ToastService.showInfo(effect.toastMessage, "", "", "dmsClock");
+                    }
+                }
+                break;
+            case "setDnd":
+                // Handled by feature slice #7
                 break;
             }
         }
@@ -347,7 +363,7 @@ QtObject {
         return dispatch(cmd);
     }
 
-    // Timer commands
+    // Timer commands (#3)
     function startTimer(durationMs, label) {
         return dispatch({
             type: "startTimer",
@@ -411,7 +427,7 @@ QtObject {
         return dispatch({ type: "deleteTimerPreset", id: id });
     }
 
-    // Shared Alert Engine commands
+    // Shared Alert Engine commands (#3)
     function dismissAlert(alertId) {
         return dispatch({ type: "dismissAlert", alertId: alertId });
     }
@@ -460,6 +476,134 @@ QtObject {
 
     function getTimerProgress(timer, now) {
         return ClockEngineMod.getTimerProgress(timer, now !== undefined ? now : root.nowMs);
+    }
+
+    // World Clock commands (#5)
+    function addWorldClock(catalogId) {
+        return dispatch({
+            type: "addWorldClock",
+            catalogId: catalogId
+        });
+    }
+
+    function removeWorldClock(id) {
+        return dispatch({
+            type: "removeWorldClock",
+            id: id
+        });
+    }
+
+    function reorderWorldClock(fromIndex, toIndex) {
+        return dispatch({
+            type: "reorderWorldClock",
+            fromIndex: fromIndex,
+            toIndex: toIndex
+        });
+    }
+
+    function searchWorldClockCities(query, limit) {
+        return ClockEngineMod.searchWorldClockCatalog(query || "", {
+            limit: limit || 40
+        });
+    }
+
+    function getLocalClockDisplay(nowMs) {
+        const ts = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+        return ClockEngineMod.computeLocalClockDisplay(
+            ts,
+            ClockEngineMod.getLocalOffsetMinutes(ts),
+            root.localTimezoneAbbr,
+            root.use24HourClock
+        );
+    }
+
+    function getWorldClockDisplays(nowMs) {
+        const ts = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+        const localOffset = ClockEngineMod.getLocalOffsetMinutes(ts);
+        const list = root.worldClocks || [];
+        const displays = [];
+        for (let i = 0; i < list.length; i++) {
+            displays.push(ClockEngineMod.computeWorldClockDisplay(list[i], ts, localOffset, root.use24HourClock));
+        }
+        return displays;
+    }
+
+    function _scheduleTimezoneRefresh(ianas) {
+        root._localTimezoneProbed = true;
+        const list = Array.isArray(ianas) ? ianas.slice() : [];
+        if (root._timezoneRefreshBusy) {
+            root._pendingTimezoneIanas = list;
+            return;
+        }
+        root._runTimezoneRefresh(list);
+    }
+
+    function _runTimezoneRefresh(ianas) {
+        root._timezoneRefreshBusy = true;
+        const cmd = ClockEngineMod.buildBatchedTimezoneCommand(ianas || []);
+        const proc = _timezoneRefreshProcessComponent.createObject(root, {
+            command: cmd
+        });
+        if (!proc) {
+            root._timezoneRefreshBusy = false;
+            return;
+        }
+        proc.running = true;
+    }
+
+    function _handleTimezoneRefreshOutput(stdoutText) {
+        const parsed = ClockEngineMod.parseBatchedTimezoneOutput(stdoutText || "");
+        const localInfo = parsed[ClockEngineMod.LOCAL_TIMEZONE_KEY];
+        if (localInfo && localInfo.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
+            root.localTimezoneAbbr = localInfo.abbr;
+            root.stateRevision += 1;
+        }
+        const cityOffsets = {};
+        let hasCityOffsets = false;
+        const keys = Object.keys(parsed);
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            if (key !== ClockEngineMod.LOCAL_TIMEZONE_KEY) {
+                cityOffsets[key] = parsed[key];
+                hasCityOffsets = true;
+            }
+        }
+        if (hasCityOffsets) {
+            dispatch({
+                type: "applyTimezoneOffsets",
+                offsets: cityOffsets
+            });
+        }
+    }
+
+    // Stopwatch commands (#4)
+    function stopwatchStart() {
+        return dispatch({ type: "stopwatchStart" });
+    }
+
+    function stopwatchPause() {
+        return dispatch({ type: "stopwatchPause" });
+    }
+
+    function stopwatchToggle() {
+        return dispatch({ type: "stopwatchToggle" });
+    }
+
+    function stopwatchLap() {
+        return dispatch({ type: "stopwatchLap" });
+    }
+
+    function stopwatchReset() {
+        return dispatch({ type: "stopwatchReset" });
+    }
+
+    function stopwatchCopyLaps() {
+        return dispatch({ type: "stopwatchCopyLaps" });
+    }
+
+    function getStopwatchElapsedMs(nowMs) {
+        const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+        return ClockEngineMod.getStopwatchElapsedMs(root.stopwatch, effectiveNow);
     }
 
     function getStatusJson() {
@@ -633,6 +777,26 @@ QtObject {
             const result = engine.tick(Date.now());
             if (result.effects.length > 0 || result.snapshot.hasActiveWork) {
                 root._commitResult(result);
+            }
+        }
+    }
+
+    readonly property Component _timezoneRefreshProcessComponent: Component {
+        Process {
+            running: false
+
+            stdout: StdioCollector {
+                onStreamFinished: root._handleTimezoneRefreshOutput(text)
+            }
+
+            onExited: (exitCode, exitStatus) => {
+                root._timezoneRefreshBusy = false;
+                if (root._pendingTimezoneIanas !== null) {
+                    const nextIanas = root._pendingTimezoneIanas;
+                    root._pendingTimezoneIanas = null;
+                    root._runTimezoneRefresh(nextIanas);
+                }
+                destroy();
             }
         }
     }
