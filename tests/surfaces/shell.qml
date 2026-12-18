@@ -65,7 +65,10 @@ ShellRoot {
                     check(findItem(alarms, item => item.text === "Mon, Wed"), "Repeat schedule missing")
                     click(findItem(alarms, item => item.iconName === "edit"))
                     check(alarms.editorWeekdays.join(",") === "1,3", "Editor lost repeat schedule")
-                    alarms.closeEditor()
+                    alarms.editorMinute = 26
+                    alarms.saveEditor()
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].minute === 26 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saving lost the alarm draft")
+                    daemon.toggleAlarm(daemon.alarms[0].id, false)
                     check(card.kind === "timer" && bar.effectiveVisible, "Running timer missing")
                     check(daemon.activeSubTab !== "timer", "Expected a different initial tab")
                     click(card)
