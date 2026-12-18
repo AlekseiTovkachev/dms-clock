@@ -41,6 +41,7 @@ QtObject {
     readonly property var settings: snapshot ? snapshot.settings : ClockEngineMod.createDefaultSettings()
     readonly property var visibleSubTabs: snapshot ? snapshot.visibleSubTabs : ClockEngineMod.ALL_SUB_TABS
     readonly property string activeSubTab: snapshot ? snapshot.activeSubTab : "alarm"
+    readonly property var alarms: clockState ? (clockState.alarms || []) : []
     readonly property var timers: clockState ? (clockState.timers || []) : []
     readonly property var timerPresets: clockState ? (clockState.timerPresets || []) : []
     readonly property var worldClocks: clockState ? clockState.worldClocks : []
@@ -223,16 +224,17 @@ QtObject {
         }
 
         const dmsBin = Proc.dmsBin || "dms";
+        const actions = Array.isArray(effect.actions) ? effect.actions : [];
+        const isTransientNotice = actions.length === 0 && alertId.indexOf("missed-") === 0;
         const cmd = [
             dmsBin,
             "notify",
             "-a", "DMS Clock",
             "-i", _resolveNotificationIcon(alertId),
             "-u", effect.urgency || "normal",
-            "-t", "0",
+            "-t", isTransientNotice ? "-1" : "0",
             "-p"
         ];
-        const actions = Array.isArray(effect.actions) ? effect.actions : [];
         for (let i = 0; i < actions.length; i++) {
             const act = actions[i];
             if (act && act.id && act.label) {
@@ -370,6 +372,75 @@ QtObject {
         if (subTab)
             cmd.subTab = subTab;
         return dispatch(cmd);
+    }
+
+    // Alarm commands (#6)
+    function addAlarm(hour, minute, label, weekdays, enabled) {
+        const cmd = {
+            type: "addAlarm",
+            hour: hour,
+            minute: minute,
+            label: label || "",
+            weekdays: Array.isArray(weekdays) ? weekdays : []
+        };
+        if (enabled !== undefined)
+            cmd.enabled = enabled === true;
+        return dispatch(cmd);
+    }
+
+    function updateAlarm(id, hour, minute, label, weekdays, enabled) {
+        const cmd = { type: "updateAlarm", id: id };
+        if (hour !== undefined)
+            cmd.hour = hour;
+        if (minute !== undefined)
+            cmd.minute = minute;
+        if (label !== undefined)
+            cmd.label = label;
+        if (weekdays !== undefined)
+            cmd.weekdays = weekdays;
+        if (enabled !== undefined)
+            cmd.enabled = enabled === true;
+        return dispatch(cmd);
+    }
+
+    function toggleAlarm(id, enabled) {
+        const cmd = { type: "toggleAlarm", id: id };
+        if (enabled !== undefined)
+            cmd.enabled = enabled === true;
+        return dispatch(cmd);
+    }
+
+    function deleteAlarm(id) {
+        return dispatch({ type: "deleteAlarm", id: id });
+    }
+
+    function snoozeAlarm(id, durationMinutes) {
+        const cmd = { type: "snoozeAlarm", id: id };
+        if (durationMinutes !== undefined)
+            cmd.durationMinutes = durationMinutes;
+        return dispatch(cmd);
+    }
+
+    function cancelAlarmSnooze(id) {
+        return dispatch({ type: "cancelAlarmSnooze", id: id });
+    }
+
+    function formatAlarmTime(hour, minute) {
+        return ClockEngineMod.formatAlarmTime(hour, minute, root.use24HourClock);
+    }
+
+    function formatWeekdaySummary(weekdays) {
+        return ClockEngineMod.formatWeekdaySummary(weekdays || []);
+    }
+
+    function formatNextRingPreview(alarm, now) {
+        const ts = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        return ClockEngineMod.formatNextRingPreview(alarm, ts, root.use24HourClock);
+    }
+
+    function getNextUpcomingAlarm(now) {
+        const ts = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        return ClockEngineMod.getNextUpcomingAlarm(root.alarms || [], ts);
     }
 
     // Timer commands (#3)

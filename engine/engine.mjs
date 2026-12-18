@@ -5,6 +5,7 @@ import { ONE_MINUTE_MS, addTimerDurationItem, addTimerPresetItem, collectExpired
 import { addWorldClockCity, applyWorldClockOffsets, collectUniqueIanas, getTimezoneRefreshBucket, removeWorldClockCity, reorderWorldClockCities, } from "./worldClock.mjs";
 import { formatStopwatchLapsForClipboard, pauseStopwatch, recordStopwatchLap, resetStopwatch, startStopwatch, toggleStopwatch, } from "./stopwatch.mjs";
 import { POMODORO_SOURCE_ID, completePomodoroIfExpired, getPomodoroPhaseDurationMs, pausePomodoro, reconcilePomodoroAutoDnd, resetPomodoro, skipPomodoroPhase, startPomodoro, } from "./pomodoro.mjs";
+import { addAlarmItem, cancelAlarmSnoozeItem, deleteAlarmItem, evaluateDueAlarms, formatAlarmDisplayLabel, formatMissedAlarmBody, setAlarmSnoozeUntil, toggleAlarmItem, updateAlarmItem, } from "./alarms.mjs";
 export { ONE_MINUTE_MS, formatOvertimeDuration, formatPresetDuration, formatTimerDuration, getTimerOvertimeMs, getTimerProgress, getTimerRemainingMs, parseTimerDurationMs, } from "./timers.mjs";
 export { resolveAlertPolicy, resolveAudioStream, } from "./alerts.mjs";
 export { ALL_SUB_TABS, DEFAULT_SOUND_PRESETS, createDefaultSettings, getVisibleSubTabs, normalizeSettings, resolveSoundPath, resolveVisibleSubTab, } from "./settings.mjs";
@@ -12,6 +13,7 @@ export { STATE_SCHEMA_VERSION, createDefaultState, createDefaultTimerPresets, hy
 export { LOCAL_TIMEZONE_KEY, WORLD_CLOCK_CATALOG, buildBatchedTimezoneCommand, computeLocalClockDisplay, computeWorldClockDisplay, findCatalogCityById, formatDayDelta, formatRelativeOffset, formatUtcOffset, getLocalOffsetMinutes, isValidIanaTimezone, parseBatchedTimezoneOutput, parseUtcOffsetString, resolveUse24HourClock, searchWorldClockCatalog, } from "./worldClock.mjs";
 export { formatStopwatchDuration, formatStopwatchLapsForClipboard, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
 export { POMODORO_SOURCE_ID, getNextPomodoroTransition, getPomodoroCompletedInCycle, getPomodoroCompletionLabel, getPomodoroPhaseDurationMs, getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
+export { computeNextAlarmRingMs, formatAlarmTime, formatLocalDateKey, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm, isValidAlarmTime, normalizeWeekdays, } from "./alarms.mjs";
 function computeHasActiveWork(state) {
     if (state.activeAlerts.length > 0) {
         return true;
@@ -25,6 +27,12 @@ function computeHasActiveWork(state) {
     for (let i = 0; i < state.timers.length; i++) {
         const timer = state.timers[i];
         if (timer && (timer.status === "running" || timer.status === "ringing")) {
+            return true;
+        }
+    }
+    for (let i = 0; i < state.alarms.length; i++) {
+        const alarm = state.alarms[i];
+        if (alarm && typeof alarm.snoozeUntilMs === "number" && isFinite(alarm.snoozeUntilMs)) {
             return true;
         }
     }
@@ -134,6 +142,50 @@ export class ClockEngine {
         }
         this._dismissAlertById(alert.id, effects, false);
         return true;
+    }
+    _evaluateAlarms(effectiveNow, effects, emitAlertNotifications) {
+        const evaluated = evaluateDueAlarms(this._state.alarms, effectiveNow, this._settings.missedAlarmGraceMinutes);
+        const use24Hour = this._settings.timeFormatOverride !== "12h";
+        for (let i = 0; i < evaluated.ringing.length; i++) {
+            const evt = evaluated.ringing[i];
+            if (!evt) {
+                continue;
+            }
+            const label = formatAlarmDisplayLabel(evt.alarm, use24Hour);
+            if (emitAlertNotifications) {
+                this._enqueueAlert({
+                    sourceType: "alarm",
+                    sourceId: evt.alarm.id,
+                    label: label,
+                    startedAtMs: effectiveNow,
+                }, effects, effectiveNow);
+            }
+            else if (!findAlertBySource(this._state.activeAlerts, "alarm", evt.alarm.id)) {
+                const alert = createRingingAlert({
+                    id: this._generateId("alert"),
+                    sourceType: "alarm",
+                    sourceId: evt.alarm.id,
+                    label: label,
+                    startedAtMs: effectiveNow,
+                }, this._settings, effectiveNow);
+                this._state.activeAlerts.push(alert);
+            }
+        }
+        for (let i = 0; i < evaluated.missed.length; i++) {
+            const evt = evaluated.missed[i];
+            if (!evt) {
+                continue;
+            }
+            effects.push({
+                type: "showNotification",
+                alertId: "missed-" + evt.alarm.id + "-" + String(evt.dueMs),
+                title: "Missed alarm",
+                body: formatMissedAlarmBody(evt.alarm, evt.dueMs, evt.fromSnooze, use24Hour),
+                urgency: "normal",
+                actions: [],
+            });
+        }
+        return evaluated.mutated;
     }
     getSnapshot(nowMs) {
         const effectiveNow = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : this._nowMs;
@@ -316,6 +368,10 @@ export class ClockEngine {
                 mutated = true;
             }
         }
+        // 3c. Reconcile alarms missed/due while DMS was stopped
+        if (this._evaluateAlarms(effectiveNow, effects, false)) {
+            mutated = true;
+        }
         // 4. Re-emit notifications and coordinated audio for surviving active alerts
         for (let i = 0; i < this._state.activeAlerts.length; i++) {
             const alert = this._state.activeAlerts[i];
@@ -420,6 +476,9 @@ export class ClockEngine {
                 }, effects, effectiveNow);
                 this._reconcilePomodoroDnd(effects);
             }
+        }
+        if (this._evaluateAlarms(effectiveNow, effects, true)) {
+            mutated = true;
         }
         const expiredAlerts = collectExpiredAutoStopAlerts(this._state.activeAlerts, effectiveNow);
         for (let i = 0; i < expiredAlerts.length; i++) {
@@ -622,13 +681,7 @@ export class ClockEngine {
                         }
                         else if (command.action === "snooze" && alert.sourceType === "alarm") {
                             const snoozeUntil = effectiveNow + this._settings.snoozeDurationMinutes * ONE_MINUTE_MS;
-                            for (let i = 0; i < this._state.alarms.length; i++) {
-                                const alarm = this._state.alarms[i];
-                                if (alarm && alarm.id === alert.sourceId) {
-                                    alarm.snoozeUntilMs = snoozeUntil;
-                                    break;
-                                }
-                            }
+                            setAlarmSnoozeUntil(this._state.alarms, alert.sourceId, snoozeUntil);
                             this._dismissAlertById(alert.id, effects, false);
                         }
                         else {
@@ -680,6 +733,83 @@ export class ClockEngine {
             }
             case "applyTimezoneOffsets": {
                 if (applyWorldClockOffsets(this._state.worldClocks, command.offsets)) {
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            // Alarms (#6)
+            case "addAlarm": {
+                const alarmId = typeof command.id === "string" && command.id.trim().length > 0
+                    ? command.id.trim()
+                    : this._generateId("alarm");
+                const created = addAlarmItem(this._state.alarms, {
+                    id: alarmId,
+                    hour: command.hour,
+                    minute: command.minute,
+                    label: command.label,
+                    weekdays: command.weekdays,
+                    enabled: command.enabled,
+                }, effectiveNow);
+                if (created) {
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "updateAlarm": {
+                const res = updateAlarmItem(this._state.alarms, {
+                    id: command.id,
+                    hour: command.hour,
+                    minute: command.minute,
+                    label: command.label,
+                    weekdays: command.weekdays,
+                    enabled: command.enabled,
+                }, effectiveNow);
+                if (res.changed) {
+                    if (res.shouldDismissAlert) {
+                        this._dismissAlertBySource("alarm", command.id, effects);
+                        this._syncAudioEffect(effects, false);
+                    }
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "toggleAlarm": {
+                const res = toggleAlarmItem(this._state.alarms, command.id, effectiveNow, command.enabled);
+                if (res.changed) {
+                    if (res.shouldDismissAlert) {
+                        this._dismissAlertBySource("alarm", command.id, effects);
+                        this._syncAudioEffect(effects, false);
+                    }
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "deleteAlarm": {
+                if (deleteAlarmItem(this._state.alarms, command.id)) {
+                    this._dismissAlertBySource("alarm", command.id, effects);
+                    this._syncAudioEffect(effects, false);
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "snoozeAlarm": {
+                const alert = findAlertBySource(this._state.activeAlerts, "alarm", command.id);
+                if (alert) {
+                    const minutes = typeof command.durationMinutes === "number" &&
+                        isFinite(command.durationMinutes) &&
+                        command.durationMinutes > 0
+                        ? Math.round(command.durationMinutes)
+                        : this._settings.snoozeDurationMinutes;
+                    const snoozeUntil = effectiveNow + minutes * ONE_MINUTE_MS;
+                    setAlarmSnoozeUntil(this._state.alarms, command.id, snoozeUntil);
+                    this._dismissAlertById(alert.id, effects, false);
+                    this._syncAudioEffect(effects, false);
+                    effects.push({ type: "persistState", state: this.serializeState() });
+                }
+                break;
+            }
+            case "cancelAlarmSnooze": {
+                if (cancelAlarmSnoozeItem(this._state.alarms, command.id)) {
                     effects.push({ type: "persistState", state: this.serializeState() });
                 }
                 break;
