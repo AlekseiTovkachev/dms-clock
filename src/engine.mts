@@ -180,7 +180,7 @@ export {
   getPomodoroRemainingMs,
   getPomodoroSessionNumber,
 } from "./pomodoro.mjs";
-export { computeSurfaceProjection, quickItems } from "./projections.mjs";
+export { computeSurfaceProjection } from "./projections.mjs";
 export { IPC_COMMANDS, buildIpcStatusPayload, executeIpcCommand, parseIpcSubTab } from "./ipc.mjs";
 
 const finiteNow = (nowMs: number | undefined, fallback: number): number =>

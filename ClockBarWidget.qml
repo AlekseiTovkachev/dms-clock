@@ -13,21 +13,10 @@ PluginComponent {
     readonly property real now: daemon?.hasActiveWork ? daemon.nowMs : idleTime
     property real idleTime: Date.now()
     readonly property var projection: daemon?.clockState ? daemon.getSurfaceProjection(now) : null
-    readonly property var items: projection ? daemon.quickItems(projection, now) : []
-    readonly property bool showingPausedItem: !(projection?.isActive) && items.length > 0
-    readonly property string pillIconName: showingPausedItem ? "pause" : (projection?.icon ?? "alarm")
-    readonly property string pillText: showingPausedItem
-        ? (items[0]?.time ?? "")
-        : (projection?.compactText ?? I18n.trFor("dmsClock", "Clock"))
-
-    function pausedItemSubTab(item) {
-        switch (item?.primary?.type) {
-        case "resumeTimer": return "timer";
-        case "pomodoroStart": return "pomodoro";
-        case "stopwatchStart": return "stopwatch";
-        default: return projection?.targetSubTab ?? "alarm";
-        }
-    }
+    readonly property var items: projection?.quickItems ?? []
+    readonly property bool showingPausedItem: projection?.isPaused === true
+    readonly property string pillIconName: projection?.icon ?? "alarm"
+    readonly property string pillText: projection?.compactText ?? I18n.trFor("dmsClock", "Clock")
 
     onShouldShowPillChanged: setVisibilityOverride(shouldShowPill)
     Component.onCompleted: setVisibilityOverride(shouldShowPill)
@@ -56,7 +45,7 @@ PluginComponent {
 
     component QuickTap: TapHandler {
         acceptedButtons: Qt.MiddleButton
-        onTapped: if (root.items.length) root.daemon.dispatch(root.items[0].primary)
+        onTapped: if (root.items.length) root.daemon?.dispatch(root.items[0].primary.command)
     }
 
     horizontalBarPill: Component {
@@ -92,20 +81,6 @@ PluginComponent {
         }
     }
 
-    function actionLabel(command) {
-        switch (command?.type) {
-        case "dismissAlert": return I18n.trFor("dmsClock", "Dismiss")
-        case "handleAlertAction": return command.action === "snooze" ? I18n.trFor("dmsClock", "Snooze") : I18n.trFor("dmsClock", "+1 min")
-        case "addTimerMinute": return I18n.trFor("dmsClock", "+1 min")
-        case "stopwatchLap": return I18n.trFor("dmsClock", "Lap")
-        case "pomodoroSkip": return I18n.trFor("dmsClock", "Skip")
-        case "pauseTimer":
-        case "stopwatchPause":
-        case "pomodoroPause": return I18n.trFor("dmsClock", "Pause")
-        default: return I18n.trFor("dmsClock", "Resume")
-        }
-    }
-
     popoutContent: Component {
         PopoutComponent {
             headerText: I18n.trFor("dmsClock", "Clock")
@@ -124,7 +99,7 @@ PluginComponent {
                     id: row
                     required property int index
                     readonly property var entry: root.items[index] ?? null
-                    readonly property bool isRingingRow: entry?.primary?.type === "dismissAlert"
+                    readonly property bool isRingingRow: entry?.isRinging === true
 
                     width: ListView.view.width
                     height: 60
@@ -164,18 +139,18 @@ PluginComponent {
 
                         DButton {
                             visible: !!row.entry?.secondary
-                            text: root.actionLabel(row.entry?.secondary)
+                            text: row.entry?.secondary ? I18n.trFor("dmsClock", row.entry.secondary.label) : ""
                             variant: "text"
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: if (row.entry?.secondary) root.daemon?.dispatch(row.entry.secondary)
+                            onClicked: if (row.entry?.secondary) root.daemon?.dispatch(row.entry.secondary.command)
                         }
 
                         DButton {
-                            text: root.actionLabel(row.entry?.primary)
+                            text: row.entry?.primary ? I18n.trFor("dmsClock", row.entry.primary.label) : ""
                             variant: "filled"
-                            danger: row.isRingingRow
+                            danger: row.entry?.primary?.danger === true
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: if (row.entry?.primary) root.daemon?.dispatch(row.entry.primary)
+                            onClicked: if (row.entry?.primary) root.daemon?.dispatch(row.entry.primary.command)
                         }
                     }
 
@@ -198,9 +173,7 @@ PluginComponent {
                 buttonHeight: Theme.buttonHeightS
                 onClicked: {
                     root.closePopout()
-                    if (root.showingPausedItem)
-                        root.daemon?.setActiveSubTab(root.pausedItemSubTab(root.items[0]))
-                    else if (root.projection)
+                    if (root.projection)
                         root.daemon?.setActiveSubTab(root.projection.targetSubTab)
                     root.runPillAction((x, y, w, section, screen) => {
                         const service = root.popoutService || PopoutService

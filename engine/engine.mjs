@@ -17,7 +17,7 @@ export { LOCAL_IANA_KEY, LOCAL_TIMEZONE_KEY, WORLD_CLOCK_CATALOG, buildBatchedTi
 export { formatStopwatchDuration, formatStopwatchLapsForClipboard, getCurrentLapSplitMs, getStopwatchElapsedMs, } from "./stopwatch.mjs";
 export { computeInitialDateKeyWatermark, computeNextAlarmRingMs, formatAlarmDisplayLabel, formatAlarmTime, formatLocalDateKey, formatMissedAlarmBody, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm, isValidAlarmTime, normalizeWeekdays, parseLocalDateKey, } from "./alarms.mjs";
 export { POMODORO_SOURCE_ID, getNextPomodoroTransition, getPomodoroCompletedInCycle, getPomodoroCompletionLabel, getPomodoroPhaseDurationMs, getPomodoroPhaseLabel, getPomodoroProgress, getPomodoroRemainingMs, getPomodoroSessionNumber, } from "./pomodoro.mjs";
-export { computeSurfaceProjection, quickItems } from "./projections.mjs";
+export { computeSurfaceProjection } from "./projections.mjs";
 export { IPC_COMMANDS, buildIpcStatusPayload, executeIpcCommand, parseIpcSubTab } from "./ipc.mjs";
 const finiteNow = (nowMs, fallback) => typeof nowMs === "number" && isFinite(nowMs) ? nowMs : fallback;
 function computeHasActiveWork(state) {

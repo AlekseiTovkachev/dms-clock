@@ -501,15 +501,10 @@ QtObject {
             dispatch({ type: "applyTimezoneOffsets", offsets: cityOffsets });
     }
 
-    function quickItems(projection, now) {
-        return ClockEngineMod.quickItems(clockState, projection, now);
-    }
-
-    function getSurfaceProjection(now, pausedTimerId) {
+    function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, {
-            localTimezoneAbbr: root.localTimezoneAbbr,
-            pausedTimerId: pausedTimerId
+            localTimezoneAbbr: root.localTimezoneAbbr
         });
     }
 

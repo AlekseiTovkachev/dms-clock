@@ -1,18 +1,21 @@
 import QtQuick
 import qs.Common
 import qs.DCommon.Widgets
-import "../engine/engine.mjs" as ClockEngineMod
 
 DCard {
     id: root
 
     property var daemon: null
 
-    readonly property var alerts: daemon?.ringingAlerts ?? []
-    readonly property bool hasAlerts: alerts.length > 0
-    readonly property int revision: daemon?.stateRevision ?? 0
-    readonly property real nowMs: daemon ? daemon.nowMs : Date.now()
-    readonly property bool overtimeEnabled: daemon?.settings?.timerOvertimeEnabled !== false
+    readonly property int _revision: daemon?.stateRevision ?? 0
+    readonly property real _nowMs: daemon ? daemon.nowMs : Date.now()
+    readonly property var rows: {
+        void _revision;
+        if (!daemon?.hasRingingAlerts)
+            return [];
+        return daemon.getSurfaceProjection(_nowMs).ringingRows ?? [];
+    }
+    readonly property bool hasAlerts: rows.length > 0
 
     visible: hasAlerts
     width: parent ? parent.width : 0
@@ -21,25 +24,6 @@ DCard {
     pad: Theme.spacingM
     color: Theme.errorContainer
     border.color: Theme.error
-
-    function iconForSource(sourceType) {
-        if (sourceType === "alarm") return "alarm";
-        if (sourceType === "pomodoro") return "self_improvement";
-        return "hourglass_bottom";
-    }
-
-    function subtitleForAlert(alert, rev) {
-        void rev;
-        if (!alert) return "";
-        if (alert.sourceType === "timer") {
-            if (root.overtimeEnabled && typeof alert.startedAtMs === "number")
-                return I18n.trFor("dmsClock", "Timer • %1").arg(ClockEngineMod.formatOvertimeDuration(Math.max(0, root.nowMs - alert.startedAtMs)));
-            return I18n.trFor("dmsClock", "Timer finished");
-        }
-        if (alert.sourceType === "alarm") return I18n.trFor("dmsClock", "Alarm ringing");
-        if (alert.sourceType === "pomodoro") return I18n.trFor("dmsClock", "Pomodoro complete");
-        return I18n.trFor("dmsClock", "Alert ringing");
-    }
 
     Column {
         id: mainColumn
@@ -66,9 +50,9 @@ DCard {
 
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.alerts.length === 1
+                    text: root.rows.length === 1
                         ? I18n.trFor("dmsClock", "1 alert ringing")
-                        : I18n.trFor("dmsClock", "%1 alerts ringing").arg(root.alerts.length)
+                        : I18n.trFor("dmsClock", "%1 alerts ringing").arg(root.rows.length)
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightBold
                     color: Theme.onErrorContainer
@@ -79,7 +63,7 @@ DCard {
                 id: dismissAllBtn
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.alerts.length > 1
+                visible: root.rows.length > 1
                 text: I18n.trFor("dmsClock", "Dismiss All")
                 iconName: "notifications_off"
                 variant: "filled"
@@ -90,14 +74,14 @@ DCard {
         }
 
         Repeater {
-            model: root.alerts.length
+            model: root.rows.length
 
             StyledRect {
                 id: alertRowCard
                 required property int index
-                readonly property var alert: root.alerts[index] ?? null
+                readonly property var row: root.rows[index] ?? null
 
-                visible: alert !== null
+                visible: row !== null
                 width: mainColumn.width
                 implicitHeight: rowContainer.implicitHeight + Theme.spacingS * 2
                 radius: Theme.cornerRadiusM
@@ -123,7 +107,7 @@ DCard {
 
                         DIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            name: root.iconForSource(alertRowCard.alert?.sourceType)
+                            name: alertRowCard.row?.icon ?? "alarm"
                             size: Theme.iconSizeMedium
                             color: Theme.onErrorContainer
                             filled: true
@@ -136,7 +120,7 @@ DCard {
 
                             StyledText {
                                 width: parent.width
-                                text: alertRowCard.alert?.label || I18n.trFor("dmsClock", "Alert")
+                                text: alertRowCard.row?.title ?? I18n.trFor("dmsClock", "Alert")
                                 font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.onErrorContainer
@@ -146,7 +130,7 @@ DCard {
 
                             StyledText {
                                 width: parent.width
-                                text: root.subtitleForAlert(alertRowCard.alert, root.revision)
+                                text: alertRowCard.row?.subtitle ?? ""
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.onErrorContainer
                                 opacity: 0.88
@@ -163,20 +147,20 @@ DCard {
                         spacing: Theme.spacingXS
 
                         DButton {
-                            visible: alertRowCard.alert?.sourceType === "timer" || alertRowCard.alert?.sourceType === "alarm"
-                            text: alertRowCard.alert?.sourceType === "alarm" ? I18n.trFor("dmsClock", "Snooze") : I18n.trFor("dmsClock", "+1 min")
+                            visible: !!alertRowCard.row?.secondary
+                            text: alertRowCard.row?.secondary ? I18n.trFor("dmsClock", alertRowCard.row.secondary.label) : ""
                             variant: "outlined"
                             textColor: Theme.onErrorContainer
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: if (alertRowCard.alert) root.daemon?.handleAlertAction(alertRowCard.alert.id, alertRowCard.alert.sourceType === "alarm" ? "snooze" : "addMinute")
+                            onClicked: if (alertRowCard.row?.secondary) root.daemon?.dispatch(alertRowCard.row.secondary.command)
                         }
 
                         DButton {
-                            text: I18n.trFor("dmsClock", "Dismiss")
+                            text: alertRowCard.row?.primary ? I18n.trFor("dmsClock", alertRowCard.row.primary.label) : ""
                             variant: "filled"
-                            danger: true
+                            danger: alertRowCard.row?.primary?.danger === true
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: if (alertRowCard.alert) root.daemon?.handleAlertAction(alertRowCard.alert.id, "dismiss")
+                            onClicked: if (alertRowCard.row?.primary) root.daemon?.dispatch(alertRowCard.row.primary.command)
                         }
                     }
                 }

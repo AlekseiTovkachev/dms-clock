@@ -10,7 +10,6 @@ DashCardComponent {
     id: root
 
     readonly property var daemon: PluginService.pluginDaemonInstances[root.pluginId] ?? null
-    property string pausedTimerId: ""
     property real nowMs: Date.now()
     property real frameTime: Date.now()
 
@@ -23,15 +22,16 @@ DashCardComponent {
     readonly property var projection: {
         void _revision;
         void _use24Hour;
-        return daemon ? daemon.getSurfaceProjection(root.nowMs, root.pausedTimerId) : null;
+        return daemon ? daemon.getSurfaceProjection(root.nowMs) : null;
     }
 
     readonly property string kind: projection?.kind ?? "worldClock"
     readonly property bool isRinging: projection?.isRinging === true
     readonly property bool isActive: projection?.isActive === true
     readonly property bool isPaused: projection?.isPaused === true
-    readonly property string alertSourceType: projection?.alertSourceType ?? ""
     readonly property int ringingCount: projection?.ringingCount ?? 0
+    readonly property var primaryAction: projection?.primaryAction ?? null
+    readonly property var secondaryAction: projection?.secondaryAction ?? null
     readonly property var worldClockList: Array.isArray(projection?.worldClocks) ? projection.worldClocks : []
 
     readonly property string displayIcon: projection?.icon || "schedule"
@@ -82,49 +82,6 @@ DashCardComponent {
     readonly property bool isWideWidth: width >= 460
     readonly property bool useIconOnlyActions: isCompactHeight || isNarrowWidth
 
-    readonly property var controls: {
-        if (!projection)
-            return null;
-        if (kind === "ringing") {
-            const secondary = alertSourceType === "alarm"
-                ? { label: I18n.trFor("dmsClock", "Snooze"), icon: "snooze", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "snooze" } }
-                : alertSourceType === "timer"
-                    ? { label: I18n.trFor("dmsClock", "+1 min"), icon: "more_time", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "addMinute" } }
-                    : null;
-            return {
-                primary: { label: I18n.trFor("dmsClock", "Dismiss"), icon: "notifications_off", cmd: { type: "handleAlertAction", alertId: projection.alertId, action: "dismiss" } },
-                secondary: secondary
-            };
-        }
-        if (kind === "timer" && projection.timerId) {
-            return {
-                primary: isPaused
-                    ? { label: I18n.trFor("dmsClock", "Resume"), icon: "play_arrow", cmd: { type: "resumeTimer", id: projection.timerId } }
-                    : { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", pauseTimerId: projection.timerId, cmd: { type: "pauseTimer", id: projection.timerId } },
-                secondary: { label: I18n.trFor("dmsClock", "+1 min"), icon: "more_time", cmd: { type: "addTimerMinute", id: projection.timerId } }
-            };
-        }
-        if (kind === "pomodoro") {
-            return {
-                primary: { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", cmd: { type: "pomodoroToggle" } },
-                secondary: { label: I18n.trFor("dmsClock", "Skip"), icon: "skip_next", cmd: { type: "pomodoroSkip" } }
-            };
-        }
-        if (kind === "stopwatch") {
-            return {
-                primary: { label: I18n.trFor("dmsClock", "Pause"), icon: "pause", cmd: { type: "stopwatchPause" } },
-                secondary: { label: I18n.trFor("dmsClock", "Lap"), icon: "flag", cmd: { type: "stopwatchLap" } }
-            };
-        }
-        if (kind === "alarm" && projection.alarmIsSnoozed && projection.alarmId) {
-            return {
-                primary: { label: I18n.trFor("dmsClock", "Cancel Snooze"), icon: "alarm_off", cmd: { type: "cancelAlarmSnooze", id: projection.alarmId } },
-                secondary: null
-            };
-        }
-        return null;
-    }
-
     readonly property color fgPrimary: isRinging ? Theme.onErrorContainer : root.contentColor
     readonly property color fgSecondary: isRinging ? Theme.withAlpha(Theme.onErrorContainer, 0.84) : root.mutedColor
     readonly property color stateAccent: {
@@ -153,12 +110,9 @@ DashCardComponent {
     onClicked: if (root.daemon && root.projection?.targetSubTab) root.daemon.setActiveSubTab(root.projection.targetSubTab)
     onLiveChanged: if (live) { root.nowMs = Date.now(); root.frameTime = root.nowMs; }
 
-    function runControl(ctrl) {
-        if (!root.daemon || !ctrl?.cmd)
-            return;
-        if (ctrl.pauseTimerId)
-            root.pausedTimerId = ctrl.pauseTimerId;
-        root.daemon.dispatch(ctrl.cmd);
+    function runAction(action) {
+        if (action?.command)
+            root.daemon?.dispatch(action.command);
     }
 
     function cityWeatherInfo(cityId) {
@@ -176,7 +130,7 @@ DashCardComponent {
     }
 
     Timer {
-        interval: root.kind === "stopwatch" ? 50 : (root.isActive || root.isRinging ? 250 : 1000)
+        interval: root.kind === "stopwatch" && root.isActive ? 50 : (root.isActive || root.isRinging ? 250 : 1000)
         repeat: true
         running: root.live
         triggeredOnStart: true
@@ -277,18 +231,18 @@ DashCardComponent {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacingXS
-            visible: root.controls !== null
+            visible: root.primaryAction !== null
 
             DIconButton {
-                visible: !!root.controls?.secondary
+                visible: root.secondaryAction !== null
                 enabled: root.interactive
                 size: "s"
                 widthMode: "narrow"
                 variant: root.isRinging ? "outlined" : "standard"
-                iconName: root.controls?.secondary?.icon ?? ""
+                iconName: root.secondaryAction?.icon ?? ""
                 iconColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
-                tooltipText: root.controls?.secondary?.label ?? ""
-                onClicked: root.runControl(root.controls?.secondary)
+                tooltipText: root.secondaryAction ? I18n.trFor("dmsClock", root.secondaryAction.label) : ""
+                onClicked: root.runAction(root.secondaryAction)
             }
 
             DIconButton {
@@ -296,11 +250,11 @@ DashCardComponent {
                 size: "s"
                 widthMode: "narrow"
                 variant: "filled"
-                iconName: root.controls?.primary?.icon ?? ""
-                containerColor: root.isRinging ? Theme.error : Theme.primary
-                contentColor: root.isRinging ? Theme.onError : Theme.onPrimary
-                tooltipText: root.controls?.primary?.label ?? ""
-                onClicked: root.runControl(root.controls?.primary)
+                iconName: root.primaryAction?.icon ?? ""
+                containerColor: root.primaryAction?.danger ? Theme.error : Theme.primary
+                contentColor: root.primaryAction?.danger ? Theme.onError : Theme.onPrimary
+                tooltipText: root.primaryAction ? I18n.trFor("dmsClock", root.primaryAction.label) : ""
+                onClicked: root.runAction(root.primaryAction)
             }
         }
     }
@@ -366,7 +320,7 @@ DashCardComponent {
             anchors.bottom: actionBar.visible ? actionBar.top : parent.bottom
             anchors.bottomMargin: actionBar.visible ? Theme.spacingS : 0
 
-            // Active / Ringing / Alarm Hero Layout
+            // Active / Paused / Ringing / Alarm Hero Layout
             Item {
                 anchors.fill: parent
                 visible: root.kind !== "worldClock" || root.visibleWorldClocks.length === 0
@@ -531,31 +485,31 @@ DashCardComponent {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             spacing: Theme.spacingXS
-            visible: root.controls !== null
+            visible: root.primaryAction !== null
 
             DButton {
                 enabled: root.interactive
-                text: root.useIconOnlyActions ? "" : (root.controls?.primary?.label ?? "")
-                iconName: root.controls?.primary?.icon ?? ""
+                text: root.useIconOnlyActions || !root.primaryAction ? "" : I18n.trFor("dmsClock", root.primaryAction.label)
+                iconName: root.primaryAction?.icon ?? ""
                 variant: "filled"
-                danger: root.isRinging
+                danger: root.primaryAction?.danger === true
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
-                tooltipText: root.controls?.primary?.label ?? ""
-                onClicked: root.runControl(root.controls?.primary)
+                tooltipText: root.primaryAction ? I18n.trFor("dmsClock", root.primaryAction.label) : ""
+                onClicked: root.runAction(root.primaryAction)
             }
 
             DButton {
-                visible: !!root.controls?.secondary
+                visible: root.secondaryAction !== null
                 enabled: root.interactive
-                text: root.useIconOnlyActions ? "" : (root.controls?.secondary?.label ?? "")
-                iconName: root.controls?.secondary?.icon ?? ""
+                text: root.useIconOnlyActions || !root.secondaryAction ? "" : I18n.trFor("dmsClock", root.secondaryAction.label)
+                iconName: root.secondaryAction?.icon ?? ""
                 variant: root.isRinging ? "outlined" : "text"
                 textColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
-                tooltipText: root.controls?.secondary?.label ?? ""
-                onClicked: root.runControl(root.controls?.secondary)
+                tooltipText: root.secondaryAction ? I18n.trFor("dmsClock", root.secondaryAction.label) : ""
+                onClicked: root.runAction(root.secondaryAction)
             }
 
             DButton {

@@ -473,9 +473,36 @@ export type SurfaceProjectionKind =
   | "worldClock";
 
 export interface SurfaceProjectionOptions {
-  pausedTimerId?: string;
   localOffsetMinutes?: number;
   localTimezoneAbbr?: string;
+}
+
+export interface SurfaceAction {
+  label: string;
+  icon: string;
+  danger?: boolean;
+  command: EngineCommand;
+}
+
+export interface SurfaceQuickItem {
+  id: string;
+  title: string;
+  time: string;
+  isRinging: boolean;
+  isPaused: boolean;
+  targetSubTab: SubTabId;
+  primary: SurfaceAction;
+  secondary: SurfaceAction | null;
+}
+
+export interface SurfaceAlertRow {
+  id: string;
+  sourceType: AlertSourceType;
+  icon: string;
+  title: string;
+  subtitle: string;
+  primary: SurfaceAction;
+  secondary: SurfaceAction | null;
 }
 
 export interface SurfaceProjection {
@@ -505,6 +532,10 @@ export interface SurfaceProjection {
   stopwatchLapCount: number;
   remainingMs: number | null;
   elapsedMs: number | null;
+  primaryAction: SurfaceAction | null;
+  secondaryAction: SurfaceAction | null;
+  quickItems: SurfaceQuickItem[];
+  ringingRows: SurfaceAlertRow[];
   localClock: LocalClockDisplay;
   worldClocks: WorldClockDisplay[];
 }
