@@ -22,6 +22,7 @@ QtObject {
     property int stateRevision: 0
 
     readonly property AudioPlayer _alertAudio: AudioPlayer {
+        showToasts: true
         onChimeFinished: alertId => root.dispatch({ type: "alertChimeFinished", alertId: alertId })
     }
     readonly property AudioPlayer preview: AudioPlayer { showToasts: true }

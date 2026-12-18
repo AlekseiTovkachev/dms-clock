@@ -21,7 +21,8 @@ QtObject {
         _controller = AudioPlaybackMod.createAudioPlayback(
             {
                 spawn: (command, onExit) => {
-                    const proc = _processFactory.createObject(root, { command: command, onExitCb: onExit });
+                    // A missing executable emits no Process.exited. env reports it as exit 127.
+                    const proc = _processFactory.createObject(root, { command: ["/usr/bin/env", ...command], onExitCb: onExit });
                     if (!proc)
                         return null;
                     proc.running = true;
@@ -57,7 +58,7 @@ QtObject {
                 onPlaybackFailed: () => {
                     if (root.showToasts) {
                         ToastService.showError(
-                            I18n.trFor("dmsClock", "Audio preview failed"),
+                            I18n.trFor("dmsClock", "Clock sound playback failed"),
                             I18n.trFor("dmsClock", "Ensure pw-play or paplay is available"),
                             "", "dmsClock"
                         );
