@@ -180,7 +180,12 @@ QtObject {
                 _alertAudio.sync(effect);
                 break;
             case "showNotification":
-                _ensureNotifications().show(effect);
+                _ensureNotifications().show(Object.assign({}, effect, {
+                    title: I18n.trFor("dmsClock", effect.title),
+                    // Alarm and timer bodies may be user-provided labels.
+                    body: effect.title === "Pomodoro complete" ? I18n.trFor("dmsClock", effect.body) : effect.body,
+                    actions: effect.actions.map(action => ({ id: action.id, label: I18n.trFor("dmsClock", action.label) }))
+                }));
                 break;
             case "dismissNotification":
                 if (_notifications)
@@ -333,7 +338,8 @@ QtObject {
     function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, {
-            localTimezoneAbbr: root.localTimezoneAbbr
+            localTimezoneAbbr: root.localTimezoneAbbr,
+            translate: text => I18n.trFor("dmsClock", text)
         });
     }
 

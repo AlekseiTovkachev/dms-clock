@@ -221,3 +221,12 @@ test("Sunday alarms normalize the spring gap and fire once across the autumn fol
     else process.env.TZ = previous;
   }
 });
+
+test("localized weekday order and long relative labels preserve schedule data", () => {
+  const tr = text => ({ Sun: "Sonntag", Mon: "Montag", "In %1": "Klingelt in ungefähr %1", "%1h": "%1 Stunden" }[text] ?? text);
+  assert.equal(formatWeekdaySummary([1, 0], tr, 0), "Sonntag, Montag");
+  const now = localMs(2026, 4, 15, 6);
+  const engine = createClockEngine({ nowMs: now });
+  const { snapshot } = engine.dispatch({ type: "addAlarm", hour: 9, minute: 0 }, now);
+  assert.equal(formatNextRingPreview(snapshot.state.alarms[0], now, true, tr).relativeLabel, "Klingelt in ungefähr 3 Stunden");
+});

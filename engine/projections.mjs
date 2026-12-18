@@ -110,7 +110,7 @@ function buildAlertRow(alert, settings, now) {
         secondary,
     };
 }
-function buildQuickItems(state, settings, now, use24Hour, primaryKey) {
+function buildQuickItems(state, settings, now, use24Hour, primaryKey, tr) {
     const items = [];
     for (const alert of state.activeAlerts) {
         const rawTab = alert.sourceType === "alarm" ? "alarm" : alert.sourceType === "timer" ? "timer" : "pomodoro";
@@ -118,7 +118,7 @@ function buildQuickItems(state, settings, now, use24Hour, primaryKey) {
         items.push({
             id: `alert:${alert.id}`,
             title: alert.label.trim() || (alert.sourceType === "alarm" ? "Alarm" : alert.sourceType === "timer" ? "Timer" : "Pomodoro"),
-            time: "Ringing",
+            time: tr("Ringing"),
             isRinging: true,
             isPaused: false,
             targetSubTab: resolveVisibleSubTab(rawTab, settings),
@@ -146,7 +146,7 @@ function buildQuickItems(state, settings, now, use24Hour, primaryKey) {
         const { primary, secondary } = pomodoroActions(running);
         items.push({
             id: "pomodoro",
-            title: getPomodoroPhaseLabel(state.pomodoro.phase),
+            title: tr(getPomodoroPhaseLabel(state.pomodoro.phase)),
             time: formatTimerDuration(getPomodoroRemainingMs(state.pomodoro, now)),
             isRinging: false,
             isPaused: !running,
@@ -192,17 +192,18 @@ function buildQuickItems(state, settings, now, use24Hour, primaryKey) {
     return items;
 }
 export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour, options) {
-    var _a;
+    var _a, _b;
+    const tr = (_a = options === null || options === void 0 ? void 0 : options.translate) !== null && _a !== void 0 ? _a : ((text) => text);
     const now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
     const use24Hour = resolveUse24HourClock(settings.timeFormatOverride, systemUse24Hour !== undefined ? systemUse24Hour : true);
     const localOffset = typeof (options === null || options === void 0 ? void 0 : options.localOffsetMinutes) === "number" && isFinite(options.localOffsetMinutes)
         ? options.localOffsetMinutes
         : getLocalOffsetMinutes(now);
-    const localClock = computeLocalClockDisplay(now, localOffset, (_a = options === null || options === void 0 ? void 0 : options.localTimezoneAbbr) !== null && _a !== void 0 ? _a : "", use24Hour);
+    const localClock = computeLocalClockDisplay(now, localOffset, (_b = options === null || options === void 0 ? void 0 : options.localTimezoneAbbr) !== null && _b !== void 0 ? _b : "", use24Hour);
     const worldClocks = state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour));
     const shortLocalTime = formatShortLocalTime(localClock, use24Hour);
     const ringingRows = state.activeAlerts.map((a) => buildAlertRow(a, settings, now));
-    const finish = (patch, primaryKey = null) => (Object.assign({ isRinging: false, isActive: false, isPaused: false, progress: -1, alertId: null, alertSourceType: null, ringingCount: state.activeAlerts.length, timerId: null, runningTimerCount: 0, alarmId: null, alarmIsSnoozed: false, nextRingMs: null, pomodoroPhase: null, pomodoroPhaseLabel: "", pomodoroSessionNumber: 0, pomodoroSessionsPerCycle: settings.pomodoroSessionsPerCycle, stopwatchLapCount: state.stopwatch.laps.length, remainingMs: null, elapsedMs: null, primaryAction: null, secondaryAction: null, quickItems: buildQuickItems(state, settings, now, use24Hour, primaryKey), ringingRows,
+    const finish = (patch, primaryKey = null) => (Object.assign({ isRinging: false, isActive: false, isPaused: false, progress: -1, alertId: null, alertSourceType: null, ringingCount: state.activeAlerts.length, timerId: null, runningTimerCount: 0, alarmId: null, alarmIsSnoozed: false, nextRingMs: null, pomodoroPhase: null, pomodoroPhaseLabel: "", pomodoroSessionNumber: 0, pomodoroSessionsPerCycle: settings.pomodoroSessionsPerCycle, stopwatchLapCount: state.stopwatch.laps.length, remainingMs: null, elapsedMs: null, primaryAction: null, secondaryAction: null, quickItems: buildQuickItems(state, settings, now, use24Hour, primaryKey, tr), ringingRows,
         localClock,
         worldClocks }, patch));
     // Tier 1: Ringing alert
@@ -279,7 +280,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
     // Tier 3: Active Pomodoro
     if (state.pomodoro.status === "running" || state.pomodoro.status === "ringing") {
         const remainingMs = getPomodoroRemainingMs(state.pomodoro, now);
-        const phaseLabel = getPomodoroPhaseLabel(state.pomodoro.phase);
+        const phaseLabel = tr(getPomodoroPhaseLabel(state.pomodoro.phase));
         const sessionNumber = getPomodoroSessionNumber(state.pomodoro, settings);
         const time = formatTimerDuration(remainingMs);
         const { primary, secondary } = pomodoroActions(true);
@@ -325,7 +326,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
     if (snoozed === null || snoozed === void 0 ? void 0 : snoozed.isSnoozed) {
         const target = new Date(snoozed.nextRingMs);
         const time = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
-        const preview = formatNextRingPreview(snoozed.alarm, now, use24Hour);
+        const preview = formatNextRingPreview(snoozed.alarm, now, use24Hour, tr);
         return finish({
             kind: "alarm",
             targetSubTab: "alarm",
@@ -368,7 +369,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
     }
     if (state.pomodoro.status === "paused") {
         const remainingMs = getPomodoroRemainingMs(state.pomodoro, now);
-        const phaseLabel = getPomodoroPhaseLabel(state.pomodoro.phase);
+        const phaseLabel = tr(getPomodoroPhaseLabel(state.pomodoro.phase));
         const sessionNumber = getPomodoroSessionNumber(state.pomodoro, settings);
         const time = formatTimerDuration(remainingMs);
         const { primary, secondary } = pomodoroActions(false);
@@ -413,7 +414,7 @@ export function computeSurfaceProjection(state, settings, nowMs, systemUse24Hour
     if (upcoming) {
         const target = new Date(upcoming.nextRingMs);
         const time = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
-        const preview = formatNextRingPreview(upcoming.alarm, now, use24Hour);
+        const preview = formatNextRingPreview(upcoming.alarm, now, use24Hour, tr);
         return finish({
             kind: "alarm",
             targetSubTab: "alarm",

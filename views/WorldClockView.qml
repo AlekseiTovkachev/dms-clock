@@ -91,7 +91,7 @@ Item {
         const tz = localDisplay.abbr === localDisplay.utcOffsetLabel
             ? localDisplay.utcOffsetLabel
             : localDisplay.abbr + " (" + localDisplay.utcOffsetLabel + ")";
-        return localDisplay.dateLabel + "  ·  " + tz;
+        return Qt.formatDate(new Date(root.nowMs), "ddd, MMM d") + "  ·  " + tz;
     }
 
     implicitHeight: mainColumn.implicitHeight
@@ -548,7 +548,7 @@ Item {
                             spacing: Theme.spacingXS
 
                             StyledText {
-                                text: cityRow.city?.dayDeltaLabel ?? ""
+                                text: I18n.trFor("dmsClock", cityRow.city?.dayDeltaLabel ?? "")
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: cityRow.city?.dayDelta ? Theme.fontWeightMedium : Theme.fontWeight
                                 color: cityRow.city?.dayDelta ? citiesCard.accentColor : citiesCard.mutedColor

@@ -71,3 +71,11 @@ Run `npm ci` and `bash tests/release.sh` on a clean checkout with Quickshell, Qt
 Before publishing, check a real alarm through the intended audio output, suspend and resume during a countdown, and verify the result after changing time zones. DMS 2.0.0 and 2.1.0 lack the button properties used by the ringing banner. The surface suite passed against 2.1.1 and 2.1.2.
 
 When DMS Weather is enabled, the daemon requests conditions for saved cities through DMS using catalog coordinates and enabled providers. This can happen while the World Clock tab is closed. The map itself is offline.
+
+### Sound diagnostics
+
+Run `command -v pw-play` and `command -v paplay` to check which players are installed. At least one should print a path. Check that `/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga` is readable, then use the preview in plugin settings to verify the selected sound and output device. If the preview falls back, check the custom file path and permissions.
+
+### Screenshots
+
+[World Clock](docs/screenshots/world-clock.png) · [Timer](docs/screenshots/timer.png) · [Pomodoro](docs/screenshots/pomodoro.png) · [Changelog](CHANGELOG.md)

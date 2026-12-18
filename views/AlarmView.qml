@@ -29,15 +29,18 @@ Item {
         return daemon?.ringingAlerts ?? [];
     }
 
-    readonly property var weekdayPillsModel: [
-        { value: 1, shortLabel: I18n.trFor("dmsClock", "M"), fullLabel: I18n.trFor("dmsClock", "Monday") },
-        { value: 2, shortLabel: I18n.trFor("dmsClock", "T"), fullLabel: I18n.trFor("dmsClock", "Tuesday") },
-        { value: 3, shortLabel: I18n.trFor("dmsClock", "W"), fullLabel: I18n.trFor("dmsClock", "Wednesday") },
-        { value: 4, shortLabel: I18n.trFor("dmsClock", "T"), fullLabel: I18n.trFor("dmsClock", "Thursday") },
-        { value: 5, shortLabel: I18n.trFor("dmsClock", "F"), fullLabel: I18n.trFor("dmsClock", "Friday") },
-        { value: 6, shortLabel: I18n.trFor("dmsClock", "S"), fullLabel: I18n.trFor("dmsClock", "Saturday") },
-        { value: 0, shortLabel: I18n.trFor("dmsClock", "S"), fullLabel: I18n.trFor("dmsClock", "Sunday") }
-    ]
+    readonly property int firstDay: Qt.locale().firstDayOfWeek % 7
+    readonly property var weekdayPillsModel: Array.from({ length: 7 }, (_, i) => {
+        const value = (firstDay + i) % 7;
+        const locale = Qt.locale();
+        return { value, shortLabel: locale.dayName(value, Locale.NarrowFormat),
+            fullLabel: locale.dayName(value, Locale.LongFormat) };
+    })
+
+    function translate(term) {
+        const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(term);
+        return day < 0 ? I18n.trFor("dmsClock", term) : Qt.locale().dayName(day, Locale.ShortFormat);
+    }
 
     readonly property var nextUpcoming: {
         void revision;
@@ -45,7 +48,7 @@ Item {
     }
 
     readonly property var nextUpcomingPreview: nextUpcoming?.alarm
-        ? ClockEngineMod.formatNextRingPreview(nextUpcoming.alarm, root.nowMs, root.use24Hour)
+        ? ClockEngineMod.formatNextRingPreview(nextUpcoming.alarm, root.nowMs, root.use24Hour, root.translate)
         : null
 
     readonly property bool editorIsPm: root.editorHour >= 12
@@ -442,7 +445,7 @@ Item {
                             : ({ timeDigits: "00:00", period: "", displayTime: "00:00" })
                         readonly property var preview: {
                             void root.revision;
-                            return alarm ? ClockEngineMod.formatNextRingPreview(alarm, root.nowMs, root.use24Hour) : null;
+                            return alarm ? ClockEngineMod.formatNextRingPreview(alarm, root.nowMs, root.use24Hour, root.translate) : null;
                         }
                         readonly property bool isRinging: alarm ? root.isAlarmRinging(alarm.id, root.revision) : false
                         readonly property bool isSnoozed: alarm !== null && alarm.snoozeUntilMs != null
@@ -539,7 +542,7 @@ Item {
                                 spacing: Theme.spacingXS
 
                                 StyledText {
-                                    text: alarmRow.alarm ? ClockEngineMod.formatWeekdaySummary(alarmRow.alarm.weekdays || []) : ""
+                                    text: alarmRow.alarm ? ClockEngineMod.formatWeekdaySummary(alarmRow.alarm.weekdays || [], root.translate, root.firstDay) : ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: alarmsCard.mutedColor
                                 }

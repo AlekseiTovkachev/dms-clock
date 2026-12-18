@@ -11,6 +11,7 @@ singleton() {
     printf 'pragma Singleton\nimport QtQuick\nQtObject { %s }\n' "$2" > "$1.qml"
     echo "singleton ${1#*/} 1.0 ${1#*/}.qml" >> "${1%/*}/qmldir"
 }
+singleton Common/I18n 'function trFor(plugin, text) { return text }'
 singleton Common/SettingsData 'property bool use24HourClock: true'
 singleton Common/SessionData 'property bool doNotDisturb: false; function setDoNotDisturb(value, minutes, origin) { doNotDisturb = value }'
 singleton Common/Proc 'property string dmsBin: "fake-dms"'

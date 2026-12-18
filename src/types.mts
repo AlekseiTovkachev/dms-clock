@@ -480,6 +480,7 @@ export type SurfaceProjectionKind =
   | "worldClock";
 
 export interface SurfaceProjectionOptions {
+  translate?: (text: string) => string;
   localOffsetMinutes?: number;
   localTimezoneAbbr?: string;
 }
