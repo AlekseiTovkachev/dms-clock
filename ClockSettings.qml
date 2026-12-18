@@ -113,33 +113,25 @@ PluginSettings {
         property string subtitle: ""
 
         width: parent.width
-        spacing: Theme.spacingM
+        spacing: Theme.spacingS
 
-        Rectangle {
-            width: 36
-            height: 36
-            radius: Theme.cornerRadiusM
-            color: Theme.withAlpha(Theme.primary, 0.14)
+        DIcon {
             anchors.verticalCenter: parent.verticalCenter
-
-            DIcon {
-                anchors.centerIn: parent
-                name: headerRow.iconName
-                size: Theme.iconSizeMedium
-                color: Theme.primary
-            }
+            name: headerRow.iconName
+            size: Theme.iconSizeMedium
+            color: Theme.primary
         }
 
         Column {
-            width: parent.width - 36 - Theme.spacingM
-            spacing: 2
+            width: parent.width - Theme.iconSizeMedium - Theme.spacingS
+            spacing: 1
             anchors.verticalCenter: parent.verticalCenter
 
             StyledText {
                 width: parent.width
                 text: headerRow.title
                 font.pixelSize: Theme.fontSizeLarge
-                font.weight: Theme.fontWeightBold
+                font.weight: Theme.fontWeightMedium
                 color: Theme.surfaceText
                 elide: Text.ElideRight
             }
@@ -158,15 +150,14 @@ PluginSettings {
     component SectionDivider: Rectangle {
         width: parent.width
         height: 1
-        color: Theme.outlineVariant
-        opacity: 0.6
+        color: Theme.withAlpha(Theme.outlineVariant, 0.45)
     }
 
     component SubSectionLabel: StyledText {
         width: parent.width
         font.pixelSize: Theme.fontSizeSmall
-        font.weight: Theme.fontWeightBold
-        color: Theme.primary
+        font.weight: Theme.fontWeightMedium
+        color: Theme.surfaceVariantText
     }
 
     component AlertModeControls: Column {
@@ -243,12 +234,10 @@ PluginSettings {
             implicitHeight: previewRow.implicitHeight + Theme.spacingS * 2
             radius: Theme.cornerRadiusM
             color: modeGroup.soundResolution.customPathInvalid
-                ? Theme.withAlpha(Theme.warning, 0.14)
-                : Theme.chipSurface
-            border.width: 1
-            border.color: modeGroup.soundResolution.customPathInvalid
-                ? Theme.withAlpha(Theme.warning, 0.5)
-                : Theme.outlineVariant
+                ? Theme.withAlpha(Theme.warning, 0.12)
+                : Theme.withAlpha(Theme.onSurface, 0.04)
+            border.width: modeGroup.soundResolution.customPathInvalid ? 1 : 0
+            border.color: Theme.withAlpha(Theme.warning, 0.45)
 
             Row {
                 id: previewRow
@@ -493,7 +482,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "ALARM ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "Alerts & sound")
             }
 
             AlertModeControls {
@@ -508,7 +497,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "TIMING & WAKE RECOVERY")
+                text: I18n.trFor("dmsClock", "Timing & wake recovery")
             }
 
             SliderSetting {
@@ -569,7 +558,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "TIMER ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "Alerts & sound")
             }
 
             AlertModeControls {
@@ -584,7 +573,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "TIMER BEHAVIOR")
+                text: I18n.trFor("dmsClock", "Behavior")
             }
 
             SliderSetting {
@@ -632,7 +621,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "FOCUS & BREAK CYCLE")
+                text: I18n.trFor("dmsClock", "Focus & break cycle")
             }
 
             SliderSetting {
@@ -692,7 +681,7 @@ PluginSettings {
             SectionDivider {}
 
             SubSectionLabel {
-                text: I18n.trFor("dmsClock", "POMODORO ALERTS & SOUND")
+                text: I18n.trFor("dmsClock", "Alerts & sound")
             }
 
             AlertModeControls {

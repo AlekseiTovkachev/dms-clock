@@ -52,7 +52,8 @@ PluginComponent {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.projection?.compactText ?? I18n.trFor("dmsClock", "Clock")
                 font.pixelSize: root.textSize
-                color: Theme.widgetTextColor
+                font.features: ({ "tnum": 1 })
+                color: root.projection?.isRinging ? Theme.error : Theme.widgetTextColor
             }
             QuickTap {}
         }
@@ -67,7 +68,8 @@ PluginComponent {
                 text: (root.projection?.compactText ?? "").replace(/[: ]/g, "\n")
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: root.textSize
-                color: Theme.widgetTextColor
+                font.features: ({ "tnum": 1 })
+                color: root.projection?.isRinging ? Theme.error : Theme.widgetTextColor
             }
             QuickTap {}
         }
@@ -90,61 +92,96 @@ PluginComponent {
     popoutContent: Component {
         PopoutComponent {
             headerText: I18n.trFor("dmsClock", "Clock")
-            detailsText: root.items.length ? "" : [root.projection?.title, root.projection?.primaryText].join(" · ")
+            detailsText: root.items.length ? "" : [root.projection?.title, root.projection?.primaryText].filter(Boolean).join(" · ")
+
             ListView {
+                id: quickList
+                visible: count > 0
                 width: parent.width
-                height: Math.min(288, count * 58)
+                height: Math.min(288, count * 60)
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: root.items.length
+
                 delegate: Item {
                     id: row
                     required property int index
-                    readonly property var entry: root.items[index]
+                    readonly property var entry: root.items[index] ?? null
+                    readonly property bool isRingingRow: entry?.primary?.type === "dismissAlert"
+
                     width: ListView.view.width
-                    height: 58
+                    height: 60
+
                     Column {
                         anchors.left: parent.left
                         anchors.right: actions.left
                         anchors.rightMargin: Theme.spacingS
                         anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+
+                        StyledText {
+                            width: parent.width
+                            text: row.entry?.time ?? ""
+                            font.pixelSize: Theme.fontSizeLarge
+                            font.weight: Theme.fontWeightMedium
+                            font.features: ({ "tnum": 1 })
+                            color: row.isRingingRow ? Theme.error : Theme.surfaceText
+                            elide: Text.ElideRight
+                        }
+
                         StyledText {
                             width: parent.width
                             text: row.entry?.title ?? ""
                             textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: Theme.surfaceText
-                        }
-                        StyledText {
-                            text: row.entry?.time ?? ""
+                            font.pixelSize: Theme.fontSizeSmall
                             color: Theme.surfaceVariantText
+                            elide: Text.ElideRight
                         }
                     }
+
                     Row {
                         id: actions
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.spacingXS
+
                         DButton {
                             visible: !!row.entry?.secondary
                             text: root.actionLabel(row.entry?.secondary)
-                            variant: "tonal"
-                            onClicked: root.daemon.dispatch(row.entry.secondary)
+                            variant: "text"
+                            buttonHeight: Theme.buttonHeightXS
+                            onClicked: if (row.entry?.secondary) root.daemon?.dispatch(row.entry.secondary)
                         }
+
                         DButton {
                             text: root.actionLabel(row.entry?.primary)
-                            danger: row.entry?.primary.type === "dismissAlert"
-                            onClicked: root.daemon.dispatch(row.entry.primary)
+                            variant: "filled"
+                            danger: row.isRingingRow
+                            buttonHeight: Theme.buttonHeightXS
+                            onClicked: if (row.entry?.primary) root.daemon?.dispatch(row.entry.primary)
                         }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.withAlpha(Theme.outlineVariant, 0.45)
+                        visible: row.index < quickList.count - 1
                     }
                 }
             }
+
             DButton {
                 width: parent.width
                 text: I18n.trFor("dmsClock", "Open Clock")
                 iconName: "open_in_new"
+                variant: "tonal"
+                buttonHeight: Theme.buttonHeightS
                 onClicked: {
                     root.closePopout()
-                    if (root.projection) root.daemon.setActiveSubTab(root.projection.targetSubTab)
+                    if (root.projection) root.daemon?.setActiveSubTab(root.projection.targetSubTab)
                     root.runPillAction((x, y, w, section, screen) => {
                         const service = root.popoutService || PopoutService
                         service.toggleDankDash("plugin_" + root.pluginId, x, y, w, section, screen)

@@ -34,5 +34,5 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$PATH" LANG=C.UTF-8 \
         cat sway.log
         exit 1
     ' >log 2>&1 || { cat log; exit 1; }
-if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
+if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView|ClockDashCard|ClockBarWidget|ClockSettings).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
 grep 'SURFACES PASS' log || { cat log; exit 1; }

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Common
 import qs.Services
+import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
@@ -10,9 +11,14 @@ DashCardComponent {
     readonly property var daemon: PluginService.pluginDaemonInstances[root.pluginId] ?? null
     property string pausedTimerId: ""
     property real nowMs: Date.now()
+    property real frameTime: Date.now()
 
     readonly property int _revision: daemon ? daemon.stateRevision : 0
+    readonly property int _weatherRevision: daemon ? daemon.weatherRevision : 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
+    readonly property bool _useFahrenheit: SettingsData.useFahrenheit
+    readonly property bool _weatherEnabled: SettingsData.weatherEnabled
+
     readonly property var projection: {
         const _rev = _revision;
         const _24h = _use24Hour;
@@ -30,8 +36,26 @@ DashCardComponent {
     readonly property bool isPaused: projection ? projection.isPaused === true : false
     readonly property string alertSourceType: projection && projection.alertSourceType ? projection.alertSourceType : ""
     readonly property int ringingCount: projection ? (projection.ringingCount || 0) : 0
-    readonly property real progressValue: projection && typeof projection.progress === "number" ? projection.progress : -1
     readonly property var worldClockList: projection && Array.isArray(projection.worldClocks) ? projection.worldClocks : []
+
+    readonly property real progressValue: {
+        if (!projection || typeof projection.progress !== "number" || projection.progress < 0)
+            return -1;
+        if (!frames.running || !daemon)
+            return projection.progress;
+        const effectiveNow = Math.max(root.nowMs, root.frameTime);
+        if (kind === "timer" && projection.timerId) {
+            const timers = daemon.timers || [];
+            for (let i = 0; i < timers.length; i++) {
+                if (timers[i] && timers[i].id === projection.timerId)
+                    return daemon.getTimerProgress(timers[i], effectiveNow);
+            }
+        }
+        if (kind === "pomodoro") {
+            return daemon.getPomodoroProgress(effectiveNow);
+        }
+        return projection.progress;
+    }
 
     // Responsive breakpoints matching DDash grid units (preferredColumnWidth ~128, gridRowUnit 96)
     readonly property bool isCompactHeight: height < 140
@@ -53,6 +77,8 @@ DashCardComponent {
     readonly property color stateAccent: {
         if (isRinging)
             return Theme.onErrorContainer;
+        if (isPaused)
+            return Theme.secondary;
         if (kind === "pomodoro" && projection && projection.pomodoroPhase === "shortBreak")
             return Theme.secondary;
         if (kind === "pomodoro" && projection && projection.pomodoroPhase === "longBreak")
@@ -63,8 +89,8 @@ DashCardComponent {
     readonly property int maxVisibleWorldClocks: {
         if (isCompactHeight)
             return 0;
-        const availH = Math.max(0, height - pad * 2 - 84);
-        const perRow = 28;
+        const availH = Math.max(0, height - pad * 2 - 80);
+        const perRow = 26;
         const rows = Math.max(1, Math.floor(availH / perRow));
         const cols = isWideWidth && worldClockList.length > 2 ? 2 : 1;
         return Math.min(worldClockList.length, rows * cols, 8);
@@ -83,9 +109,7 @@ DashCardComponent {
     clipContent: true
     pad: isCompactHeight ? Theme.spacingS : Theme.spacingM
     color: isRinging ? Theme.errorContainer : root.surfaceColor
-    border.color: isRinging
-        ? Theme.error
-        : (isActive ? Theme.withAlpha(stateAccent, 0.45) : Theme.outlineMedium)
+    border.color: isRinging ? Theme.error : Theme.outlineVariant
 
     onClicked: {
         if (root.daemon && root.projection && root.projection.targetSubTab) {
@@ -96,7 +120,22 @@ DashCardComponent {
     onLiveChanged: {
         if (live) {
             root.nowMs = Date.now();
+            root.frameTime = root.nowMs;
         }
+    }
+
+    function cityWeatherInfo(cityId) {
+        void _weatherRevision;
+        void _useFahrenheit;
+        if (!_weatherEnabled || !daemon || !daemon.worldClockWeather || !cityId)
+            return null;
+        const entry = daemon.worldClockWeather[cityId];
+        if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
+            return null;
+        return {
+            icon: typeof WeatherService !== "undefined" ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay) : "cloud",
+            temp: typeof WeatherService !== "undefined" ? WeatherService.formatTemp(entry.tempC, true, true) : Math.round(entry.tempC) + "°"
+        };
     }
 
     function formatFallbackLocalTime(ms) {
@@ -135,6 +174,18 @@ DashCardComponent {
         if (!projection)
             return "schedule";
         return projection.icon || "schedule";
+    }
+
+    function headerMetaText() {
+        if (isRinging && ringingCount > 1)
+            return I18n.trFor("dmsClock", "+%1 more").arg(ringingCount - 1);
+        if (kind === "timer" && projection && projection.runningTimerCount > 1)
+            return I18n.trFor("dmsClock", "%1 active").arg(projection.runningTimerCount);
+        if (kind === "pomodoro" && projection)
+            return projection.pomodoroSessionNumber + "/" + projection.pomodoroSessionsPerCycle;
+        if (kind === "alarm" && projection && projection.alarmIsSnoozed)
+            return I18n.trFor("dmsClock", "Snoozed");
+        return "";
     }
 
     function triggerPrimaryControl() {
@@ -265,6 +316,15 @@ DashCardComponent {
         onTriggered: root.nowMs = Date.now()
     }
 
+    FrameAnimation {
+        id: frames
+        running: root.live && root.visible && root.isActive && !root.isPaused && !root.isRinging
+                 && (root.kind === "timer" || root.kind === "pomodoro")
+                 && !DC.Style.reduceMotion
+                 && DC.Style.currentAnimationSpeed !== DC.Style.AnimationSpeed.None
+        onTriggered: root.frameTime = Date.now()
+    }
+
     // Compact 1-row layout (minW: 2, minH: 1 -> ~260x96 px)
     Item {
         id: compactLayout
@@ -290,7 +350,7 @@ DashCardComponent {
                     value: root.progressValue
                     strokeWidth: 3
                     ringColor: root.stateAccent
-                    trackColor: Theme.withAlpha(root.fgPrimary, 0.14)
+                    trackColor: Theme.withAlpha(root.fgPrimary, 0.12)
                     animated: false
 
                     DIcon {
@@ -315,11 +375,12 @@ DashCardComponent {
                 width: Math.max(0, compactInfoRow.width - 34 - Theme.spacingS)
                 spacing: 1
 
-                NumericText {
+                StyledText {
                     width: parent.width
                     text: root.displayPrimaryText()
                     font.pixelSize: root.isNarrowWidth ? Theme.fontSizeLarge : Theme.fontSizeXLarge
-                    font.weight: Theme.fontWeightBold
+                    font.weight: Theme.fontWeightMedium
+                    font.features: ({ "tnum": 1 })
                     color: root.fgPrimary
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -361,9 +422,9 @@ DashCardComponent {
                 enabled: root.interactive
                 size: "s"
                 widthMode: "narrow"
-                variant: root.isRinging ? "outlined" : "tonal"
+                variant: root.isRinging ? "outlined" : "standard"
                 iconName: root.secondaryControlIcon
-                iconColor: root.isRinging ? Theme.onErrorContainer : Theme.onSecondaryContainer
+                iconColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
                 tooltipText: root.secondaryControlLabel
                 onClicked: root.triggerSecondaryControl()
             }
@@ -388,76 +449,56 @@ DashCardComponent {
         anchors.fill: parent
         visible: !root.isCompactHeight
 
-        // Top Header Row
+        // Quiet Top Header Row
         Item {
             id: headerBar
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: Math.max(headerTitleRow.implicitHeight, headerBadge.visible ? headerBadge.implicitHeight : 0)
+            height: Math.max(headerTitleRow.implicitHeight, headerMeta.implicitHeight)
 
             Row {
                 id: headerTitleRow
                 anchors.left: parent.left
-                anchors.right: headerBadge.visible ? headerBadge.left : parent.right
-                anchors.rightMargin: headerBadge.visible ? Theme.spacingXS : 0
+                anchors.right: headerMeta.visible ? headerMeta.left : parent.right
+                anchors.rightMargin: headerMeta.visible ? Theme.spacingXS : 0
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingXS
 
                 DIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     name: root.displayIcon()
-                    size: Theme.iconSizeMedium
-                    color: root.stateAccent
+                    size: Theme.iconSizeSmall
+                    color: root.isRinging ? Theme.onErrorContainer : root.stateAccent
                     filled: root.isRinging
                 }
 
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, headerTitleRow.width - Theme.iconSizeMedium - Theme.spacingXS)
+                    width: Math.max(0, headerTitleRow.width - Theme.iconSizeSmall - Theme.spacingXS)
                     text: root.displayTitle()
-                    font.pixelSize: Theme.fontSizeMedium
-                    font.weight: Theme.fontWeightBold
-                    color: root.fgPrimary
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Theme.fontWeightMedium
+                    color: root.fgSecondary
                     elide: Text.ElideRight
                     maximumLineCount: 1
                 }
             }
 
-            StyledRect {
-                id: headerBadge
+            StyledText {
+                id: headerMeta
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: badgeLabel.text !== ""
-                implicitWidth: badgeLabel.implicitWidth + Theme.spacingS * 2
-                implicitHeight: badgeLabel.implicitHeight + Theme.spacingXXS * 2
-                radius: Theme.cornerRadiusFull
-                color: root.isRinging
-                    ? Theme.withAlpha(Theme.onErrorContainer, 0.16)
-                    : Theme.withAlpha(root.stateAccent, 0.14)
-
-                StyledText {
-                    id: badgeLabel
-                    anchors.centerIn: parent
-                    text: {
-                        if (root.isRinging && root.ringingCount > 1)
-                            return I18n.trFor("dmsClock", "+%1 more").arg(root.ringingCount - 1);
-                        if (root.kind === "timer" && root.projection && root.projection.runningTimerCount > 1)
-                            return I18n.trFor("dmsClock", "%1 active").arg(root.projection.runningTimerCount);
-                        if (root.kind === "pomodoro" && root.projection)
-                            return root.projection.pomodoroSessionNumber + "/" + root.projection.pomodoroSessionsPerCycle;
-                        if (root.kind === "alarm" && root.projection && root.projection.alarmIsSnoozed)
-                            return I18n.trFor("dmsClock", "Snoozed");
-                        return "";
-                    }
-                    font.pixelSize: Theme.fontSizeXSmall
-                    font.weight: Theme.fontWeightMedium
-                    color: root.isRinging ? Theme.onErrorContainer : root.stateAccent
-                }
+                visible: text !== ""
+                text: root.headerMetaText()
+                font.pixelSize: Theme.fontSizeXSmall
+                font.weight: Theme.fontWeightMedium
+                font.features: ({ "tnum": 1 })
+                color: root.isRinging ? Theme.onErrorContainer : root.stateAccent
             }
         }
 
-        // Center Body (Hero readout + optional progress ring OR world clocks list)
+        // Center Body (Hero readout + optional smooth progress ring OR world clocks list)
         Item {
             id: bodyArea
             anchors.left: parent.left
@@ -482,33 +523,28 @@ DashCardComponent {
                         id: heroRing
                         visible: !root.isNarrowWidth && root.progressValue >= 0 && !root.isRinging
                         anchors.verticalCenter: parent.verticalCenter
-                        width: root.isExpandedHeight ? 72 : 52
+                        width: root.isExpandedHeight ? 68 : 48
                         height: width
                         value: root.progressValue
-                        strokeWidth: root.isExpandedHeight ? 6 : 5
+                        strokeWidth: root.isExpandedHeight ? 5 : 4
                         ringColor: root.stateAccent
-                        trackColor: Theme.withAlpha(root.fgPrimary, 0.14)
+                        trackColor: Theme.withAlpha(root.fgPrimary, 0.10)
                         animated: false
-
-                        DIcon {
-                            name: root.displayIcon()
-                            size: root.isExpandedHeight ? Theme.iconSize : Theme.iconSizeMedium
-                            color: root.stateAccent
-                        }
                     }
 
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(0, parent.width - (heroRing.visible ? heroRing.width + Theme.spacingM : 0))
-                        spacing: Theme.spacingXXS
+                        spacing: 2
 
-                        NumericText {
+                        StyledText {
                             width: parent.width
                             text: root.displayPrimaryText()
                             font.pixelSize: root.isExpandedHeight
                                 ? Theme.fontSizeDisplay
                                 : (root.isNarrowWidth ? Theme.fontSizeXLarge : Theme.fontSizeXXLarge)
-                            font.weight: Theme.fontWeightBold
+                            font.weight: Theme.fontWeightMedium
+                            font.features: ({ "tnum": 1 })
                             color: root.fgPrimary
                             elide: Text.ElideRight
                             maximumLineCount: 1
@@ -537,17 +573,18 @@ DashCardComponent {
                     width: parent.width
                     spacing: Theme.spacingS
 
-                    NumericText {
+                    StyledText {
                         id: localHeroTime
-                        anchors.baseline: localHeroDate.baseline
                         text: root.displayPrimaryText()
                         font.pixelSize: root.isExpandedHeight ? Theme.fontSizeXXLarge : Theme.fontSizeXLarge
-                        font.weight: Theme.fontWeightBold
+                        font.weight: Theme.fontWeightMedium
+                        font.features: ({ "tnum": 1 })
                         color: root.fgPrimary
                     }
 
                     StyledText {
                         id: localHeroDate
+                        anchors.baseline: localHeroTime.baseline
                         width: Math.max(0, parent.width - localHeroTime.implicitWidth - Theme.spacingS)
                         text: root.displaySubtitle()
                         font.pixelSize: Theme.fontSizeSmall
@@ -565,11 +602,13 @@ DashCardComponent {
                     rowSpacing: Theme.spacingXS
 
                     Repeater {
-                        model: root.visibleWorldClocks
+                        model: root.visibleWorldClocks.length
 
                         Item {
                             id: cityRow
-                            required property var modelData
+                            required property int index
+                            readonly property var city: root.visibleWorldClocks[index] ?? null
+                            readonly property var weather: city ? root.cityWeatherInfo(city.id) : null
                             width: worldClockGrid.columns > 1
                                 ? Math.floor((worldClockGrid.width - worldClockGrid.columnSpacing) / 2)
                                 : worldClockGrid.width
@@ -580,10 +619,9 @@ DashCardComponent {
                                 anchors.right: cityTimeRow.left
                                 anchors.rightMargin: Theme.spacingXS
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: cityRow.modelData.city
+                                text: cityRow.city ? cityRow.city.city : ""
                                 font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Theme.fontWeightMedium
-                                color: root.fgPrimary
+                                color: root.fgSecondary
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                             }
@@ -594,19 +632,33 @@ DashCardComponent {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: Theme.spacingXS
 
-                                StyledText {
+                                Row {
+                                    visible: !root.isNarrowWidth && cityRow.weather !== null
                                     anchors.verticalCenter: parent.verticalCenter
-                                    visible: !root.isNarrowWidth && cityRow.modelData.dayDelta !== 0
-                                    text: cityRow.modelData.dayDelta > 0 ? I18n.trFor("dmsClock", "+1d") : I18n.trFor("dmsClock", "-1d")
-                                    font.pixelSize: Theme.fontSizeXSmall
-                                    color: root.fgSecondary
+                                    spacing: 2
+
+                                    DIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: cityRow.weather ? cityRow.weather.icon : ""
+                                        size: 13
+                                        color: root.fgSecondary
+                                    }
+
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: cityRow.weather ? cityRow.weather.temp : ""
+                                        font.pixelSize: Theme.fontSizeXSmall
+                                        font.features: ({ "tnum": 1 })
+                                        color: root.fgSecondary
+                                    }
                                 }
 
-                                NumericText {
+                                StyledText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: cityRow.modelData.displayTime
+                                    text: cityRow.city ? cityRow.city.displayTime : ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     font.weight: Theme.fontWeightMedium
+                                    font.features: ({ "tnum": 1 })
                                     color: root.fgPrimary
                                 }
                             }
@@ -626,19 +678,6 @@ DashCardComponent {
             visible: root.hasInlineControls
 
             DButton {
-                visible: root.hasSecondaryControl
-                enabled: root.interactive
-                text: root.useIconOnlyActions ? "" : root.secondaryControlLabel
-                iconName: root.secondaryControlIcon
-                variant: root.isRinging ? "outlined" : "tonal"
-                textColor: root.isRinging ? Theme.onErrorContainer : Theme.onSecondaryContainer
-                buttonHeight: Theme.buttonHeightXS
-                minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
-                tooltipText: root.secondaryControlLabel
-                onClicked: root.triggerSecondaryControl()
-            }
-
-            DButton {
                 enabled: root.interactive
                 text: root.useIconOnlyActions ? "" : root.primaryControlLabel
                 iconName: root.primaryControlIcon
@@ -651,10 +690,23 @@ DashCardComponent {
             }
 
             DButton {
+                visible: root.hasSecondaryControl
+                enabled: root.interactive
+                text: root.useIconOnlyActions ? "" : root.secondaryControlLabel
+                iconName: root.secondaryControlIcon
+                variant: root.isRinging ? "outlined" : "text"
+                textColor: root.isRinging ? Theme.onErrorContainer : root.fgSecondary
+                buttonHeight: Theme.buttonHeightXS
+                minimumWidth: root.useIconOnlyActions ? Theme.buttonHeightXS : 0
+                tooltipText: root.secondaryControlLabel
+                onClicked: root.triggerSecondaryControl()
+            }
+
+            DButton {
                 visible: root.isRinging && root.ringingCount > 1 && !root.isNarrowWidth
                 enabled: root.interactive
                 text: I18n.trFor("dmsClock", "Dismiss All")
-                variant: "tonal"
+                variant: "text"
                 danger: true
                 buttonHeight: Theme.buttonHeightXS
                 minimumWidth: 0
