@@ -5,6 +5,7 @@ import Quickshell.Io
 import qs.Common
 import qs.Services
 import "./engine/engine.mjs" as ClockEngineMod
+import "./engine/notifications.mjs" as NotificationsMod
 
 QtObject {
     id: root
@@ -26,7 +27,7 @@ QtObject {
     readonly property bool previewPlaying: preview.playing
     readonly property string previewSoundPath: preview.path
 
-    property var _activeNotifications: ({})
+    property var _notifications: null
 
     readonly property var clockState: snapshot ? snapshot.state : null
     readonly property var stopwatch: clockState ? clockState.stopwatch : null
@@ -110,13 +111,6 @@ QtObject {
     function stopTestSound() { preview.stop(); }
     function testSound(modeOrPath) { return preview.playPreview(modeOrPath || "alarm", root.settings); }
 
-    function _resolveNotificationIcon(alertId) {
-        const alert = ringingAlerts.find(a => a && a.id === alertId);
-        if (!alert || alert.sourceType === "alarm")
-            return "alarm";
-        return alert.sourceType === "pomodoro" ? "appointment-soon" : "chronometer";
-    }
-
     function _dismissSystemNotification(alertId, notifId) {
         if (!notifId || notifId <= 0)
             return;
@@ -127,66 +121,31 @@ QtObject {
         }
         Proc.runCommand(
             "dmsClockDismissNotif-" + alertId,
-            [Proc.dmsBin || "dms", "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""],
+            NotificationsMod.buildDmsDismissCommand(Proc.dmsBin || "dms", notifId),
             null, 0, 5000
         );
     }
 
-    function _handleShowNotification(effect) {
-        const alertId = effect.alertId;
-        if (!alertId)
-            return;
-        if (_activeNotifications[alertId])
-            _handleDismissNotification(alertId);
-
-        const actions = Array.isArray(effect.actions) ? effect.actions : [];
-        const isTransient = actions.length === 0 && alertId.startsWith("missed-");
-        const cmd = [
-            Proc.dmsBin || "dms", "notify",
-            "-a", "DMS Clock",
-            "-i", _resolveNotificationIcon(alertId),
-            "-u", effect.urgency || "normal",
-            "-t", isTransient ? "-1" : "0",
-            "-p"
-        ];
-        for (const act of actions) {
-            if (act?.id && act?.label)
-                cmd.push("-A", act.id + "=" + act.label);
-        }
-        cmd.push("--", effect.title || "DMS Clock", effect.body || "");
-
-        const proc = _notifyProcessComponent.createObject(root, { alertId: alertId, command: cmd });
-        if (!proc)
-            return;
-        _activeNotifications[alertId] = { process: proc, notifId: 0, transient: isTransient };
-        proc.running = true;
-    }
-
-    function _handleDismissNotification(alertId) {
-        const entry = _activeNotifications[alertId];
-        if (!entry)
-            return;
-        delete _activeNotifications[alertId];
-        // Let a pending sender report its ID so we can close the notification.
-        if (entry.notifId > 0) {
-            if (entry.process)
-                entry.process.running = false;
-            _dismissSystemNotification(alertId, entry.notifId);
-        }
-    }
-
-    function _cleanupAllNotifications() {
-        for (const [key, entry] of Object.entries(_activeNotifications)) {
-            if (!entry)
-                continue;
-            if (entry.notifId > 0)
-                _dismissSystemNotification(key, entry.notifId);
-            if (entry.process) {
-                entry.process.running = false;
-                entry.process.destroy();
-            }
-        }
-        _activeNotifications = {};
+    function _ensureNotifications() {
+        if (_notifications)
+            return _notifications;
+        _notifications = NotificationsMod.createNotificationCoordinator({
+            getDmsBin: () => Proc.dmsBin || "dms",
+            spawn: (command, handlers) => {
+                const proc = _notifyProcessComponent.createObject(root, {
+                    command: command,
+                    onLineCb: handlers.onLine,
+                    onExitCb: handlers.onExit
+                });
+                if (!proc)
+                    return null;
+                proc.running = true;
+                return { stop: () => { proc.running = false; } };
+            },
+            dismissById: (alertId, notifId) => root._dismissSystemNotification(alertId, notifId),
+            onAction: (alertId, action) => root.handleAlertAction(alertId, action)
+        });
+        return _notifications;
     }
 
     function _applyEffects(effects) {
@@ -204,10 +163,11 @@ QtObject {
                 _alertAudio.sync(effect);
                 break;
             case "showNotification":
-                _handleShowNotification(effect);
+                _ensureNotifications().show(effect);
                 break;
             case "dismissNotification":
-                _handleDismissNotification(effect.alertId);
+                if (_notifications)
+                    _notifications.dismiss(effect.alertId);
                 break;
             case "openTab": {
                 const service = root.popoutService || PopoutService;
@@ -474,7 +434,8 @@ QtObject {
     Component.onDestruction: {
         _alertAudio.stop();
         stopTestSound();
-        _cleanupAllNotifications();
+        if (_notifications)
+            _notifications.cleanupAll();
         cancelCityWeatherFetch();
     }
 
@@ -515,43 +476,21 @@ QtObject {
     readonly property Component _notifyProcessComponent: Component {
         Process {
             id: notifyProc
-            property string alertId: ""
+            property var onLineCb: null
+            property var onExitCb: null
             running: false
 
             stdout: SplitParser {
                 splitMarker: "\n"
-                onRead: data => {
-                    const line = (data || "").trim();
-                    if (!line)
-                        return;
-                    const entry = root._activeNotifications[notifyProc.alertId];
-                    if (!entry || entry.process !== notifyProc) {
-                        if (/^\d+$/.test(line)) {
-                            root._dismissSystemNotification(notifyProc.alertId, Number(line));
-                            notifyProc.running = false;
-                        }
-                        return;
-                    }
-                    if (/^\d+$/.test(line) && entry.notifId === 0) {
-                        entry.notifId = parseInt(line, 10);
-                        return;
-                    }
-                    if (line === "dismiss" || line === "addMinute" || line === "snooze") {
-                        delete root._activeNotifications[notifyProc.alertId];
-                        root.handleAlertAction(notifyProc.alertId, line);
-                    }
-                }
+                onRead: data => { if (notifyProc.onLineCb) notifyProc.onLineCb(data); }
             }
 
             onExited: (exitCode, exitStatus) => {
-                const entry = root._activeNotifications[notifyProc.alertId];
-                if (entry && entry.process === notifyProc) {
-                    if (entry.transient || !entry.notifId)
-                        delete root._activeNotifications[notifyProc.alertId];
-                    else
-                        entry.process = null;
-                }
+                const cb = notifyProc.onExitCb;
+                notifyProc.onLineCb = null;
+                notifyProc.onExitCb = null;
                 notifyProc.destroy();
+                if (cb) cb();
             }
         }
     }

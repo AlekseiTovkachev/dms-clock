@@ -83,11 +83,16 @@ export function getAlertNotificationActions(alert: RingingAlert): NotificationAc
   return [{ id: "dismiss", label: "Dismiss" }];
 }
 
+export const getAlertNotificationIcon = (sourceType: AlertSourceType): string =>
+  sourceType === "alarm" ? "alarm" : sourceType === "pomodoro" ? "appointment-soon" : "chronometer";
+
 export const buildNotificationEffect = (alert: RingingAlert, dndActive: boolean): EngineEffect => ({
   type: "showNotification",
   alertId: alert.id,
   title: getAlertNotificationTitle(alert.sourceType),
   body: getAlertNotificationBody(alert),
+  icon: getAlertNotificationIcon(alert.sourceType),
+  transient: false,
   urgency: computeEffectiveUrgency(alert.urgency, alert.bypassDnd, dndActive),
   actions: getAlertNotificationActions(alert),
 });

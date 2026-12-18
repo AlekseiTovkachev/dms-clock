@@ -269,6 +269,8 @@ export class ClockEngine {
         alertId: `missed-${evt.alarm.id}-${evt.dueMs}`,
         title: "Missed alarm",
         body: formatMissedAlarmBody(evt.alarm, evt.dueMs, evt.fromSnooze, use24Hour),
+        icon: "alarm",
+        transient: true,
         urgency: "normal",
         actions: [],
       });

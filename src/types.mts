@@ -208,6 +208,17 @@ export interface NotificationAction {
   label: string;
 }
 
+export interface ShowNotificationEffect {
+  type: "showNotification";
+  alertId: string;
+  title: string;
+  body: string;
+  icon: string;
+  transient: boolean;
+  urgency: NotificationUrgency;
+  actions: NotificationAction[];
+}
+
 export type EngineEffect =
   | { type: "persistState"; state: ClockPersistedState }
   | {
@@ -217,14 +228,7 @@ export type EngineEffect =
       sound: string;
       alertId: string | null;
     }
-  | {
-      type: "showNotification";
-      alertId: string;
-      title: string;
-      body: string;
-      urgency: NotificationUrgency;
-      actions: NotificationAction[];
-    }
+  | ShowNotificationEffect
   | { type: "dismissNotification"; alertId: string }
   | { type: "setDnd"; enabled: boolean }
   | { type: "refreshTimezones"; ianas: string[] }
