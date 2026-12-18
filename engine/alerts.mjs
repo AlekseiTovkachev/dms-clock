@@ -42,14 +42,21 @@ export function createRingingAlert(input, settings, nowMs) {
 export const getAlertNotificationTitle = (sourceType) => sourceType === "alarm" ? "Alarm" : sourceType === "pomodoro" ? "Pomodoro complete" : "Timer finished";
 export const getAlertNotificationBody = (alert) => alert.label.trim() ||
     (alert.sourceType === "alarm" ? "Alarm ringing" : alert.sourceType === "pomodoro" ? "Session finished" : "Countdown reached 00:00");
+export function secondaryAlertAction(source) {
+    if (source === "timer")
+        return { id: "addMinute", label: "+1 min", icon: "more_time" };
+    if (source === "alarm")
+        return { id: "snooze", label: "Snooze", icon: "snooze" };
+    return null;
+}
 export function getAlertNotificationActions(alert) {
     if (!alert.interactiveActions)
         return [];
-    if (alert.sourceType === "timer")
-        return [{ id: "addMinute", label: "+1 min" }, { id: "dismiss", label: "Dismiss" }];
-    if (alert.sourceType === "alarm")
-        return [{ id: "snooze", label: "Snooze" }, { id: "dismiss", label: "Dismiss" }];
-    return [{ id: "dismiss", label: "Dismiss" }];
+    const extra = secondaryAlertAction(alert.sourceType);
+    const actions = [{ id: "dismiss", label: "Dismiss" }];
+    if (extra)
+        actions.unshift({ id: extra.id, label: extra.label });
+    return actions;
 }
 export const getAlertNotificationIcon = (sourceType) => sourceType === "alarm" ? "alarm" : sourceType === "pomodoro" ? "appointment-soon" : "chronometer";
 export const buildNotificationEffect = (alert, dndActive) => ({

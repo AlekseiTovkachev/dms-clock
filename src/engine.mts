@@ -454,6 +454,12 @@ export class ClockEngine {
   }
 
   public tick(nowMs: number): EngineActionResult {
+    return this.tickIfChanged(nowMs) ?? this._commit(this._nowMs, [], false);
+  }
+
+  // The daemon advances its display clock independently. Only publish a new
+  // snapshot when deadlines or a timezone refresh need host-side work.
+  public tickIfChanged(nowMs: number): EngineActionResult | null {
     this._nowMs = finiteNow(nowMs, this._nowMs);
     const now = this._nowMs;
     const effects: EngineEffect[] = [];
@@ -467,6 +473,7 @@ export class ClockEngine {
     }
 
     const mutated = this._reconcileTime(now, effects, false);
+    if (!mutated && !effects.length) return null;
     return this._commit(now, effects, mutated);
   }
 

@@ -101,3 +101,13 @@ test("undo expires and never replaces newer alarms or stopwatch work", () => {
   act("stopwatchStart", 9400);
   assert.equal(act("undoStopwatchReset", 9500).stopwatch.startedAtMs, FIXED_NOW + 9400);
 });
+
+test("daemon ticks only publish changes, including deadlines and timezone refreshes", () => {
+  const engine = createClockEngine({ nowMs: 0 });
+  assert.equal(engine.tickIfChanged(100), null);
+  engine.dispatch({ type: "startTimer", durationMs: 1000 }, 100);
+  assert.equal(engine.tickIfChanged(1099), null);
+  assert.equal(engine.tickIfChanged(1100).snapshot.ringingAlerts.length, 1);
+  assert.equal(engine.tickIfChanged(1101), null);
+  assert.ok(engine.tickIfChanged(30 * 60000).effects.some(e => e.type === "refreshTimezones"));
+});

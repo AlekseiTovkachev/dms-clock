@@ -305,6 +305,12 @@ export class ClockEngine {
         return this._commit(now, effects, mutated);
     }
     tick(nowMs) {
+        var _a;
+        return (_a = this.tickIfChanged(nowMs)) !== null && _a !== void 0 ? _a : this._commit(this._nowMs, [], false);
+    }
+    // The daemon advances its display clock independently. Only publish a new
+    // snapshot when deadlines or a timezone refresh need host-side work.
+    tickIfChanged(nowMs) {
         this._nowMs = finiteNow(nowMs, this._nowMs);
         const now = this._nowMs;
         const effects = [];
@@ -318,6 +324,8 @@ export class ClockEngine {
             effects.push({ type: "refreshTimezones", ianas: collectUniqueIanas(this._state.worldClocks) });
         }
         const mutated = this._reconcileTime(now, effects, false);
+        if (!mutated && !effects.length)
+            return null;
         return this._commit(now, effects, mutated);
     }
     dispatch(command, nowMs) {

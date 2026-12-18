@@ -46,7 +46,7 @@ QtObject {
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot?.hasActiveWork === true
     readonly property bool barVisible: snapshot?.barVisible === true
-    readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
+    property real nowMs: Date.now()
 
     property string localTimezoneAbbr: ""
     property string localTimezoneIana: ""
@@ -120,6 +120,7 @@ QtObject {
     function _commitResult(result) {
         if (!result)
             return;
+        nowMs = result.snapshot.nowMs;
         snapshot = result.snapshot;
         stateRevision += 1;
         _applyEffects(result.effects);
@@ -453,9 +454,12 @@ QtObject {
         repeat: true
         running: true
         onTriggered: {
-            const result = root._ensureEngine().tick(Date.now());
-            if (result.effects.length > 0 || result.snapshot.hasActiveWork)
+            const now = Date.now();
+            const result = root._ensureEngine().tickIfChanged(now);
+            if (result)
                 root._commitResult(result);
+            else if (root.hasActiveWork)
+                root.nowMs = now;
         }
     }
 

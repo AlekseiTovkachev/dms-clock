@@ -1,4 +1,4 @@
-import { selectPrimaryAlert } from "./alerts.mjs";
+import { secondaryAlertAction, selectPrimaryAlert } from "./alerts.mjs";
 import type {
   RingingAlert,
   ClockPersistedState,
@@ -65,19 +65,15 @@ function alertActions(alert: RingingAlert): { primary: SurfaceAction; secondary:
     danger: true,
     command: { type: "dismissAlert", alertId: alert.id },
   };
-  if (alert.sourceType === "alarm") {
-    return {
-      primary,
-      secondary: { label: "Snooze", icon: "snooze", command: { type: "handleAlertAction", alertId: alert.id, action: "snooze" } },
-    };
-  }
-  if (alert.sourceType === "timer") {
-    return {
-      primary,
-      secondary: { label: "+1 min", icon: "more_time", command: { type: "handleAlertAction", alertId: alert.id, action: "addMinute" } },
-    };
-  }
-  return { primary, secondary: null };
+  const extra = secondaryAlertAction(alert.sourceType);
+  return {
+    primary,
+    secondary: extra ? {
+      label: extra.label,
+      icon: extra.icon,
+      command: { type: "handleAlertAction", alertId: alert.id, action: extra.id },
+    } : null,
+  };
 }
 
 function timerActions(timer: TimerItem): { primary: SurfaceAction; secondary: SurfaceAction } {
@@ -331,46 +327,48 @@ export function computeSurfaceProjection(
     }, `alert:${primaryAlert.id}`);
   }
 
-  // Tier 2: Shortest running timer
-  const shortestRunning = findShortestTimer(state.timers, "running", now);
-  if (shortestRunning) {
-    const time = formatTimerDuration(shortestRunning.remainingMs);
-    const extra = shortestRunning.count - 1;
-    const { primary, secondary } = timerActions(shortestRunning.timer);
+  function projectTimer(item: NonNullable<ReturnType<typeof findShortestTimer>>) {
+    const { timer, remainingMs, count } = item;
+    const running = timer.status === "running";
+    const time = formatTimerDuration(remainingMs);
+    const { primary, secondary } = timerActions(timer);
     return finish({
       kind: "timer",
       targetSubTab: "timer",
-      icon: "hourglass_bottom",
-      title: shortestRunning.timer.label.trim() || "Timer",
-      subtitle: extra > 0 ? `Running · +${extra} more` : "Running",
+      icon: running ? "hourglass_bottom" : "pause",
+      title: timer.label.trim() || tr("Timer"),
+      subtitle: !running ? tr("Paused") : count > 1 ? tr("Running · +%1 more").replace("%1", String(count - 1)) : tr("Running"),
       primaryText: time,
       compactText: time,
-      isActive: true,
-      progress: getTimerProgress(shortestRunning.timer, now),
-      timerId: shortestRunning.timer.id,
-      runningTimerCount: shortestRunning.count,
-      remainingMs: shortestRunning.remainingMs,
+      isActive: running,
+      isPaused: !running,
+      progress: getTimerProgress(timer, now),
+      timerId: timer.id,
+      runningTimerCount: running ? count : 0,
+      remainingMs,
       primaryAction: primary,
       secondaryAction: secondary,
-    }, `timer:${shortestRunning.timer.id}`);
+    }, `timer:${timer.id}`);
   }
 
-  // Tier 3: Active Pomodoro
-  if (state.pomodoro.status === "running" || state.pomodoro.status === "ringing") {
+  function projectPomodoro() {
+    const running = state.pomodoro.status !== "paused";
     const remainingMs = getPomodoroRemainingMs(state.pomodoro, now);
     const phaseLabel = tr(getPomodoroPhaseLabel(state.pomodoro.phase));
     const sessionNumber = getPomodoroSessionNumber(state.pomodoro, settings);
     const time = formatTimerDuration(remainingMs);
-    const { primary, secondary } = pomodoroActions(true);
+    const { primary, secondary } = pomodoroActions(running);
     return finish({
       kind: "pomodoro",
       targetSubTab: resolveVisibleSubTab("pomodoro", settings),
-      icon: "self_improvement",
+      icon: running ? "self_improvement" : "pause",
       title: phaseLabel,
-      subtitle: `Session ${sessionNumber} of ${settings.pomodoroSessionsPerCycle}`,
+      subtitle: running ? tr("Session %1 of %2").replace("%1", String(sessionNumber))
+        .replace("%2", String(settings.pomodoroSessionsPerCycle)) : tr("Paused"),
       primaryText: time,
       compactText: time,
-      isActive: true,
+      isActive: running,
+      isPaused: !running,
       progress: getPomodoroProgress(state.pomodoro, now),
       pomodoroPhase: state.pomodoro.phase,
       pomodoroPhaseLabel: phaseLabel,
@@ -381,25 +379,33 @@ export function computeSurfaceProjection(
     }, "pomodoro");
   }
 
-  // Tier 4: Running stopwatch
-  if (state.stopwatch.running) {
+  function projectStopwatch() {
+    const running = state.stopwatch.running;
     const elapsedMs = getStopwatchElapsedMs(state.stopwatch, now);
     const laps = state.stopwatch.laps.length;
-    const { primary, secondary } = stopwatchActions(true);
+    const status = tr(running ? "Running" : "Paused");
+    const { primary, secondary } = stopwatchActions(running);
     return finish({
       kind: "stopwatch",
       targetSubTab: "stopwatch",
-      icon: "timer",
-      title: "Stopwatch",
-      subtitle: laps === 0 ? "Running" : `Running · ${laps} ${laps === 1 ? "lap" : "laps"}`,
+      icon: running ? "timer" : "pause",
+      title: tr("Stopwatch"),
+      subtitle: laps === 0 ? status : `${status} · ${laps} ${tr(laps === 1 ? "lap" : "laps")}`,
       primaryText: formatStopwatchDuration(elapsedMs, { precision: "centis" }),
       compactText: formatStopwatchDuration(elapsedMs, { precision: "seconds" }),
-      isActive: true,
+      isActive: running,
+      isPaused: !running,
       elapsedMs,
       primaryAction: primary,
       secondaryAction: secondary,
     }, "stopwatch");
   }
+
+  // Tiers 2–4: active work
+  const shortestRunning = findShortestTimer(state.timers, "running", now);
+  if (shortestRunning) return projectTimer(shortestRunning);
+  if (state.pomodoro.status === "running" || state.pomodoro.status === "ringing") return projectPomodoro();
+  if (state.stopwatch.running) return projectStopwatch();
 
   // Tier 5: Snoozed alarm (actively counting down to re-ring)
   const snoozed = getNextUpcomingAlarm(state.alarms.filter(a => a.snoozeUntilMs !== null), now);
@@ -427,71 +433,11 @@ export function computeSurfaceProjection(
     }, `alarm:${snoozed.alarm.id}`);
   }
 
-  // Tier 6: Paused work (shortest paused timer > paused Pomodoro > paused Stopwatch)
+  // Tier 6: paused work
   const shortestPaused = findShortestTimer(state.timers, "paused", now);
-  if (shortestPaused) {
-    const time = formatTimerDuration(shortestPaused.remainingMs);
-    const { primary, secondary } = timerActions(shortestPaused.timer);
-    return finish({
-      kind: "timer",
-      targetSubTab: "timer",
-      icon: "pause",
-      title: shortestPaused.timer.label.trim() || "Timer",
-      subtitle: "Paused",
-      primaryText: time,
-      compactText: time,
-      isPaused: true,
-      progress: getTimerProgress(shortestPaused.timer, now),
-      timerId: shortestPaused.timer.id,
-      remainingMs: shortestPaused.remainingMs,
-      primaryAction: primary,
-      secondaryAction: secondary,
-    }, `timer:${shortestPaused.timer.id}`);
-  }
-
-  if (state.pomodoro.status === "paused") {
-    const remainingMs = getPomodoroRemainingMs(state.pomodoro, now);
-    const phaseLabel = tr(getPomodoroPhaseLabel(state.pomodoro.phase));
-    const sessionNumber = getPomodoroSessionNumber(state.pomodoro, settings);
-    const time = formatTimerDuration(remainingMs);
-    const { primary, secondary } = pomodoroActions(false);
-    return finish({
-      kind: "pomodoro",
-      targetSubTab: resolveVisibleSubTab("pomodoro", settings),
-      icon: "pause",
-      title: phaseLabel,
-      subtitle: "Paused",
-      primaryText: time,
-      compactText: time,
-      isPaused: true,
-      progress: getPomodoroProgress(state.pomodoro, now),
-      pomodoroPhase: state.pomodoro.phase,
-      pomodoroPhaseLabel: phaseLabel,
-      pomodoroSessionNumber: sessionNumber,
-      remainingMs,
-      primaryAction: primary,
-      secondaryAction: secondary,
-    }, "pomodoro");
-  }
-
-  if (state.stopwatch.accumulatedMs > 0 || state.stopwatch.laps.length > 0) {
-    const elapsedMs = getStopwatchElapsedMs(state.stopwatch, now);
-    const laps = state.stopwatch.laps.length;
-    const { primary, secondary } = stopwatchActions(false);
-    return finish({
-      kind: "stopwatch",
-      targetSubTab: "stopwatch",
-      icon: "pause",
-      title: "Stopwatch",
-      subtitle: laps === 0 ? "Paused" : `Paused · ${laps} ${laps === 1 ? "lap" : "laps"}`,
-      primaryText: formatStopwatchDuration(elapsedMs, { precision: "centis" }),
-      compactText: formatStopwatchDuration(elapsedMs, { precision: "seconds" }),
-      isPaused: true,
-      elapsedMs,
-      primaryAction: primary,
-      secondaryAction: secondary,
-    }, "stopwatch");
-  }
+  if (shortestPaused) return projectTimer(shortestPaused);
+  if (state.pomodoro.status === "paused") return projectPomodoro();
+  if (state.stopwatch.accumulatedMs > 0 || state.stopwatch.laps.length > 0) return projectStopwatch();
 
   // Tier 7: Next upcoming scheduled alarm
   const upcoming = getNextUpcomingAlarm(state.alarms, now);

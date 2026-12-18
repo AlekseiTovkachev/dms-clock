@@ -76,11 +76,18 @@ export const getAlertNotificationBody = (alert: RingingAlert): string =>
   alert.label.trim() ||
   (alert.sourceType === "alarm" ? "Alarm ringing" : alert.sourceType === "pomodoro" ? "Session finished" : "Countdown reached 00:00");
 
+export function secondaryAlertAction(source: AlertSourceType) {
+  if (source === "timer") return { id: "addMinute", label: "+1 min", icon: "more_time" } as const;
+  if (source === "alarm") return { id: "snooze", label: "Snooze", icon: "snooze" } as const;
+  return null;
+}
+
 export function getAlertNotificationActions(alert: RingingAlert): NotificationAction[] {
   if (!alert.interactiveActions) return [];
-  if (alert.sourceType === "timer") return [{ id: "addMinute", label: "+1 min" }, { id: "dismiss", label: "Dismiss" }];
-  if (alert.sourceType === "alarm") return [{ id: "snooze", label: "Snooze" }, { id: "dismiss", label: "Dismiss" }];
-  return [{ id: "dismiss", label: "Dismiss" }];
+  const extra = secondaryAlertAction(alert.sourceType);
+  const actions: NotificationAction[] = [{ id: "dismiss", label: "Dismiss" }];
+  if (extra) actions.unshift({ id: extra.id, label: extra.label });
+  return actions;
 }
 
 export const getAlertNotificationIcon = (sourceType: AlertSourceType): string =>
