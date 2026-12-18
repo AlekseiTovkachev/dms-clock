@@ -120,6 +120,19 @@ ShellRoot {
                 case 11:
                     check(!bar.interactionActive && daemon.activeSubTab === "timer", "Open Clock")
                     check(host.requestedTab === "plugin_dmsClock", "Dashboard target")
+                    bar.axis = { isVertical: true }
+                    break
+                case 12:
+                    check(bar.height > bar.width && bar.width > 0, "Vertical pill geometry")
+                    click(bar, Qt.MiddleButton)
+                    break
+                case 13:
+                    check(timer.status === "paused", "Vertical pill middle click")
+                    daemon.pluginData = { barVisibility: "hidden" }
+                    daemon.resumeTimer(timer.id)
+                    break
+                case 14:
+                    check(timer.status === "running" && !bar.effectiveVisible, "Hidden while running")
                     console.log("SURFACES PASS")
                     Qt.quit()
                 }
