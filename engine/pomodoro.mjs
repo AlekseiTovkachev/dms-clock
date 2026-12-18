@@ -1,3 +1,14 @@
+var __rest = (this && this.__rest) || function (s, e) {
+    var t = {};
+    for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p) && e.indexOf(p) < 0)
+        t[p] = s[p];
+    if (s != null && typeof Object.getOwnPropertySymbols === "function")
+        for (var i = 0, p = Object.getOwnPropertySymbols(s); i < p.length; i++) {
+            if (e.indexOf(p[i]) < 0 && Object.prototype.propertyIsEnumerable.call(s, p[i]))
+                t[p[i]] = s[p[i]];
+        }
+    return t;
+};
 export const POMODORO_SOURCE_ID = "pomodoro";
 export const getPomodoroPhaseLabel = (phase) => phase === "shortBreak" ? "Short Break" : phase === "longBreak" ? "Long Break" : "Work";
 export const getPomodoroCompletionLabel = (completed, next) => completed === "work"
@@ -120,6 +131,12 @@ export function skipPomodoroPhase(state, settings) {
 }
 export function reconcilePomodoroAutoDnd(state, settings, currentDnd) {
     const shouldHold = state.status === "running" && state.phase === "work" && settings.pomodoroAutoDnd === true;
+    if (state.dndOverridden) {
+        if (shouldHold)
+            return { state, dndEffect: null, nextDndActive: currentDnd, changed: false };
+        const { dndOverridden } = state, released = __rest(state, ["dndOverridden"]);
+        return { state: released, dndEffect: null, nextDndActive: currentDnd, changed: true };
+    }
     if (shouldHold) {
         if (state.priorDndState === null) {
             return {

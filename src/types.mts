@@ -174,6 +174,7 @@ export interface PomodoroState {
   remainingMs: number;
   endAtMs: number | null;
   priorDndState: boolean | null;
+  dndOverridden?: boolean;
 }
 
 export interface RingingAlert {

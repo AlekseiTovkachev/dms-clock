@@ -174,6 +174,12 @@ export function reconcilePomodoroAutoDnd(
 ): PomodoroAutoDndResult {
   const shouldHold = state.status === "running" && state.phase === "work" && settings.pomodoroAutoDnd === true;
 
+  if (state.dndOverridden) {
+    if (shouldHold) return { state, dndEffect: null, nextDndActive: currentDnd, changed: false };
+    const { dndOverridden, ...released } = state;
+    return { state: released, dndEffect: null, nextDndActive: currentDnd, changed: true };
+  }
+
   if (shouldHold) {
     if (state.priorDndState === null) {
       return {

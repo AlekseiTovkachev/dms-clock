@@ -149,15 +149,7 @@ function sanitizePomodoro(raw, settings) {
     const durationMs = Math.round(posNum(raw["durationMs"], defaultMs));
     const status = enumOr(raw["status"], ["idle", "running", "paused", "ringing"], "idle");
     const endAtMs = nullableNum(raw["endAtMs"]);
-    return {
-        phase,
-        status: status === "running" && endAtMs === null ? "paused" : status,
-        completedWorkSessions: Math.floor(nonNegNum(raw["completedWorkSessions"], 0)),
-        durationMs,
-        remainingMs: nonNegNum(raw["remainingMs"], durationMs),
-        endAtMs: status === "running" ? endAtMs : null,
-        priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null,
-    };
+    return Object.assign(Object.assign({ phase, status: status === "running" && endAtMs === null ? "paused" : status, completedWorkSessions: Math.floor(nonNegNum(raw["completedWorkSessions"], 0)), durationMs, remainingMs: nonNegNum(raw["remainingMs"], durationMs), endAtMs: status === "running" ? endAtMs : null }, (raw["dndOverridden"] === true ? { dndOverridden: true } : {})), { priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null });
 }
 function sanitizeActiveAlerts(raw) {
     if (!Array.isArray(raw))

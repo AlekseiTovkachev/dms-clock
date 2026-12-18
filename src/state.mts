@@ -173,6 +173,7 @@ function sanitizePomodoro(raw: unknown, settings: ClockSettings): PomodoroState 
     durationMs,
     remainingMs: nonNegNum(raw["remainingMs"], durationMs),
     endAtMs: status === "running" ? endAtMs : null,
+    ...(raw["dndOverridden"] === true ? { dndOverridden: true } : {}),
     priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null,
   };
 }

@@ -429,8 +429,13 @@ export class ClockEngine {
             }
             case "setDndState": {
                 const nextDnd = command.enabled === true;
-                if (nextDnd !== this._dndActive)
-                    this._dndActive = nextDnd;
+                // The adapter suppresses our own writes. External changes take precedence.
+                if (nextDnd !== this._dndActive && this._state.pomodoro.priorDndState !== null) {
+                    this._state.pomodoro.priorDndState = null;
+                    this._state.pomodoro.dndOverridden = true;
+                    mutated = true;
+                }
+                this._dndActive = nextDnd;
                 break;
             }
             case "addWorldClock":

@@ -362,6 +362,17 @@ QtObject {
     }
 
     Component.onDestruction: {
+        if (pomodoro?.priorDndState === false && typeof SessionData.setDoNotDisturb === "function") {
+            // Release ownership without pausing the saved work session.
+            _applyingDndEffect = true;
+            if (SessionData.doNotDisturb)
+                SessionData.setDoNotDisturb(false, 0, "dmsClock");
+            if (pluginService && pluginId) {
+                const saved = _engine.serializeState();
+                saved.pomodoro.priorDndState = null;
+                pluginService.savePluginState(pluginId, "clockState", saved);
+            }
+        }
         _alertAudio.stop();
         stopTestSound();
         if (_notifications)
