@@ -583,11 +583,12 @@ Item {
 
         // 4. Saved Alarms List
         Repeater {
-            model: root.alarms
+            // Qt converts nested repeater data to QVariantList, losing JS array semantics.
+            model: root.alarms.length
 
             DCard {
                 id: alarmCard
-                required property var modelData
+                readonly property var modelData: root.alarms[index]
                 required property int index
 
                 readonly property var formattedTime: root.alarmTimeFormatted(modelData)

@@ -4,8 +4,10 @@ import QtTest
 import Quickshell
 import qs.Services
 import qs.Clock
+import qs.Clock.views
 
 ShellRoot {
+    property alias clockDaemon: daemon
     ClockDaemon { id: daemon; pluginId: "dmsClock" }
     TestEvent { id: input }
     // Capture the request at the host boundary without launching a dashboard.
@@ -20,18 +22,23 @@ ShellRoot {
         visible: true
         width: 800
         height: 600
+        AlarmView { id: alarms; daemon: clockDaemon; x: 370; width: 425 }
         ClockDashCard { id: card; pluginId: "dmsClock"; width: 360; height: 192 }
         ClockBarWidget { id: bar; popoutService: host; pluginId: "dmsClock"; y: 220; parentScreen: Quickshell.screens[0] }
     }
     Component.onCompleted: {
         PluginService.pluginDaemonInstances = { dmsClock: daemon }
+        daemon.dispatch({type: "addAlarm", hour: 8, minute: 25, weekdays: [1, 3], enabled: false})
         daemon.startTimer(120000, "Tea")
     }
     function findButton(item, label) {
+        return findItem(item, child => child.text === label && child.clicked)
+    }
+    function findItem(item, matches) {
         if (!item?.visible || !item.enabled) return null
-        if (item.text === label && item.clicked) return item
+        if (matches(item)) return item
         for (const child of (item === card ? card.content : item.children)) {
-            const found = findButton(child, label)
+            const found = findItem(child, matches)
             if (found) return found
         }
         return null
@@ -55,6 +62,10 @@ ShellRoot {
                 const popup = bar.children.find(child => child.pluginContent)?.contentLoader.item
                 switch (step++) {
                 case 0:
+                    check(findItem(alarms, item => item.text === "Mon, Wed"), "Repeat schedule missing")
+                    click(findItem(alarms, item => item.iconName === "edit"))
+                    check(alarms.editorWeekdays.join(",") === "1,3", "Editor lost repeat schedule")
+                    alarms.closeEditor()
                     check(card.kind === "timer" && bar.effectiveVisible, "Running timer missing")
                     check(daemon.activeSubTab !== "timer", "Expected a different initial tab")
                     click(card)
