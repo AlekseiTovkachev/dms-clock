@@ -99,6 +99,7 @@ ShellRoot {
         property real lapButtonY
         property real emptyStopwatchHeight
         property real pausedValue
+        property real pomoProgress
         onTriggered: {
             try {
                 const timer = daemon.timers[0]
@@ -260,6 +261,38 @@ ShellRoot {
                     break
                 case 32:
                     check(tab.height === emptyStopwatchHeight, "Panel did not shrink after reset")
+                    checkBottomGap()
+                    daemon.setActiveSubTab("pomodoro")
+                    break
+                case 33:
+                    check(!findItem(tab, item => item.iconName === "restart_alt"), "Idle pomodoro phase reset hidden")
+                    check(!findItem(tab, item => item.iconName === "replay"), "Idle pomodoro cycle reset hidden")
+                    checkBottomGap()
+                    click(findButton(tab, "Start"))
+                    break
+                case 34:
+                    check(daemon.pomodoro.status === "running", "Start pomodoro")
+                    check(findItem(tab, item => item.iconName === "restart_alt"), "Running pomodoro phase reset visible")
+                    check(!findItem(tab, item => item.iconName === "replay"), "Session 1 work hides cycle reset")
+                    pomoProgress = findItem(tab, item => item.ringColor !== undefined).value
+                    break
+                case 35:
+                    check(findItem(tab, item => item.ringColor !== undefined).value < pomoProgress, "Pomodoro ring did not animate")
+                    click(findButton(tab, "Pause"))
+                    break
+                case 36:
+                    check(daemon.pomodoro.status === "paused" && findButton(tab, "Resume"), "Pause pomodoro")
+                    click(findItem(tab, item => item.iconName === "skip_next"))
+                    break
+                case 37:
+                    check(daemon.pomodoro.phase === "shortBreak", "Skip to short break")
+                    check(findItem(tab, item => item.iconName === "replay"), "Short break shows cycle reset")
+                    checkBottomGap()
+                    click(findItem(tab, item => item.iconName === "replay"))
+                    break
+                case 38:
+                    check(daemon.pomodoro.phase === "work" && daemon.pomodoro.status === "idle" && daemon.pomodoro.completedWorkSessions === 0, "Reset cycle")
+                    check(!findItem(tab, item => item.iconName === "replay") && !findItem(tab, item => item.iconName === "restart_alt"), "Reset cycle hides reset buttons")
                     checkBottomGap()
                     console.log("SURFACES PASS")
                     Qt.quit()
