@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Requires DMS 2.1.2, qs, QtTest, sway and dbus-run-session. Optional argument is the shell directory.
+# Requires DMS 2.x, qs, QtTest, sway and dbus-run-session. Optional argument is the shell directory.
 cd "$(dirname "$0")/../.."
 command -v sway >/dev/null || { echo "Install sway or add it to PATH for the headless compositor" >&2; exit 1; }
 shells=("${XDG_RUNTIME_DIR:-/run/user/$UID}"/dms-shell/*)
 source_dir=${1:-${shells[0]}}
-[[ $(cat "$source_dir/VERSION") == v2.1.2 ]] || exit 1
+[[ $(cat "$source_dir/VERSION") == v2.* ]] || exit 1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/shell" "$tmp/shell/Clock"

@@ -201,3 +201,23 @@ test("restart hydration reconciles due, missed, and snoozed alarms; mutating/del
   assert.equal(del.snapshot.ringingAlerts.length, 0);
   assert.equal(del.effects.some((e) => e.type === "syncAudio" && !e.playing), true);
 });
+
+test("Sunday alarms normalize the spring gap and fire once across the autumn fold", () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    for (const [month, day, hour, dueHour] of [[3, 8, 2, 3], [11, 1, 1, 1]]) {
+      const start = localMs(2026, month, day, 0);
+      const engine = createClockEngine({ nowMs: start });
+      engine.dispatch({ type: "addAlarm", hour, minute: 30, weekdays: [0] }, start);
+      const due = localMs(2026, month, day, dueHour, 30);
+      assert.equal(getNextUpcomingAlarm(engine.serializeState().alarms, start).nextRingMs, due);
+      assert.equal(engine.tick(due).snapshot.ringingAlerts.length, 1);
+      engine.dispatch({ type: "dismissAllAlerts" }, due);
+      assert.equal(engine.tick(due + 3600000).snapshot.ringingAlerts.length, 0);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
