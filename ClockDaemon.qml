@@ -58,6 +58,12 @@ QtObject {
     readonly property real nowMs: snapshot ? snapshot.nowMs : Date.now()
     property string localTimezoneAbbr: ""
     property string localTimezoneIana: ""
+    property var worldClockWeather: ({})
+    property int weatherRevision: 0
+    property var _weatherQueue: []
+    property var _weatherRequestId: null
+    property int _weatherSerial: 0
+    readonly property int _weatherTtlMs: 900000
     property bool _timezoneRefreshBusy: false
     property var _pendingTimezoneIanas: null
     property bool _localTimezoneProbed: false
@@ -552,17 +558,26 @@ QtObject {
 
     // World Clock commands (#5)
     function addWorldClock(catalogId) {
-        return dispatch({
+        const res = dispatch({
             type: "addWorldClock",
             catalogId: catalogId
         });
+        refreshWorldClockWeather(false);
+        return res;
     }
 
     function removeWorldClock(id) {
-        return dispatch({
+        const res = dispatch({
             type: "removeWorldClock",
             id: id
         });
+        if (id && root.worldClockWeather && root.worldClockWeather[id]) {
+            const next = Object.assign({}, root.worldClockWeather);
+            delete next[id];
+            root.worldClockWeather = next;
+            root.weatherRevision += 1;
+        }
+        return res;
     }
 
     function reorderWorldClock(fromIndex, toIndex) {
@@ -598,6 +613,135 @@ QtObject {
             displays.push(ClockEngineMod.computeWorldClockDisplay(list[i], ts, localOffset, root.use24HourClock));
         }
         return displays;
+    }
+
+    function getCityWeather(cityId) {
+        if (!cityId || !root.worldClockWeather)
+            return null;
+        return root.worldClockWeather[cityId] || null;
+    }
+
+    function cancelCityWeatherFetch() {
+        root._weatherSerial += 1;
+        root._weatherQueue = [];
+        if (root._weatherRequestId !== null) {
+            if (typeof DMSService !== "undefined" && typeof DMSService.cancelRequest === "function") {
+                DMSService.cancelRequest(root._weatherRequestId);
+            }
+            root._weatherRequestId = null;
+        }
+    }
+
+    function refreshWorldClockWeather(force) {
+        if (!SettingsData.weatherEnabled)
+            return;
+        if (typeof DMSService === "undefined" || !Array.isArray(DMSService.capabilities) || !DMSService.capabilities.includes("weather"))
+            return;
+
+        const list = root.worldClocks || [];
+        const activeIds = {};
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id)
+                activeIds[list[i].id] = true;
+        }
+
+        // Prune removed cities
+        const existing = root.worldClockWeather || {};
+        let pruned = false;
+        const cleaned = {};
+        const keys = Object.keys(existing);
+        for (let i = 0; i < keys.length; i++) {
+            if (activeIds[keys[i]]) {
+                cleaned[keys[i]] = existing[keys[i]];
+            } else {
+                pruned = true;
+            }
+        }
+        if (pruned) {
+            root.worldClockWeather = cleaned;
+            root.weatherRevision += 1;
+        }
+
+        const now = Date.now();
+        const queued = {};
+        const queue = force ? [] : (root._weatherQueue || []).slice();
+        if (force) {
+            cancelCityWeatherFetch();
+        } else {
+            for (let i = 0; i < queue.length; i++) {
+                queued[queue[i].id] = true;
+            }
+        }
+
+        for (let i = 0; i < list.length; i++) {
+            const city = list[i];
+            if (!city || !city.id || queued[city.id])
+                continue;
+            const cached = cleaned[city.id];
+            if (!force && cached && (now - cached.fetchedAtMs) < root._weatherTtlMs)
+                continue;
+            const coords = ClockEngineMod.findCityCoordinates(city.id, city.iana);
+            if (!coords)
+                continue;
+            queue.push({
+                id: city.id,
+                lat: coords.lat,
+                lon: coords.lon
+            });
+            queued[city.id] = true;
+        }
+
+        root._weatherQueue = queue;
+        if (root._weatherRequestId === null && queue.length > 0) {
+            _drainWeatherQueue();
+        }
+    }
+
+    function _drainWeatherQueue() {
+        if (!SettingsData.weatherEnabled || typeof DMSService === "undefined" || !DMSService.capabilities.includes("weather")) {
+            root._weatherQueue = [];
+            root._weatherRequestId = null;
+            return;
+        }
+        const queue = (root._weatherQueue || []).slice();
+        if (queue.length === 0) {
+            root._weatherRequestId = null;
+            return;
+        }
+        const item = queue.shift();
+        root._weatherQueue = queue;
+        const token = ++root._weatherSerial;
+        const providers = typeof WeatherService !== "undefined" && Array.isArray(WeatherService.enabledProviders)
+            ? WeatherService.enabledProviders
+            : [];
+        root._weatherRequestId = DMSService.sendRequest("weather.get", {
+            "latitude": item.lat,
+            "longitude": item.lon,
+            "providers": providers
+        }, response => {
+            if (token !== root._weatherSerial)
+                return;
+            root._weatherRequestId = null;
+            const cur = response && !response.error && response.result && response.result.forecast
+                ? response.result.forecast.current
+                : null;
+            if (cur && typeof cur.temperature_2m === "number" && isFinite(cur.temperature_2m)) {
+                const next = Object.assign({}, root.worldClockWeather || {});
+                next[item.id] = {
+                    tempC: Math.round(cur.temperature_2m),
+                    wCode: typeof cur.weather_code === "number" ? cur.weather_code : 0,
+                    isDay: cur.is_day != null ? Boolean(cur.is_day) : true,
+                    fetchedAtMs: Date.now()
+                };
+                root.worldClockWeather = next;
+                root.weatherRevision += 1;
+            }
+            root._drainWeatherQueue();
+        }, 20000) ?? null;
+
+        if (root._weatherRequestId === null && root._weatherQueue.length > 0) {
+            root._drainWeatherQueue();
+        }
     }
 
     function _scheduleTimezoneRefresh(ianas) {
@@ -775,6 +919,29 @@ QtObject {
         _stopAudioImmediate();
         stopTestSound();
         _cleanupAllNotifications();
+        cancelCityWeatherFetch();
+    }
+
+    readonly property Connections _weatherServiceConnections: Connections {
+        target: typeof WeatherService !== "undefined" ? WeatherService : null
+        enabled: target !== null
+        function onPrimaryProviderChanged() {
+            root.worldClockWeather = {};
+            root.weatherRevision += 1;
+            if (root.activeSubTab === "worldClock") {
+                root.refreshWorldClockWeather(true);
+            }
+        }
+    }
+
+    readonly property Connections _dmsServiceConnections: Connections {
+        target: typeof DMSService !== "undefined" ? DMSService : null
+        enabled: target !== null
+        function onCapabilitiesChanged() {
+            if (root.activeSubTab === "worldClock" && Array.isArray(DMSService.capabilities) && DMSService.capabilities.includes("weather")) {
+                root.refreshWorldClockWeather(false);
+            }
+        }
     }
 
     readonly property Connections _pluginServiceConnections: Connections {

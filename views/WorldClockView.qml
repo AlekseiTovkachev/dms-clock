@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.Common
+import qs.Services
 import qs.DCommon.Widgets
 import "../engine/engine.mjs" as ClockEngineMod
 import "../components"
@@ -16,9 +17,13 @@ Item {
     property bool managingCities: false
     property string searchQuery: ""
     property string hoveredCityId: ""
+    property bool _weatherRefHeld: false
 
     readonly property int _daemonRevision: daemon ? daemon.stateRevision : 0
+    readonly property int _weatherRevision: daemon ? daemon.weatherRevision : 0
     readonly property bool _use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
+    readonly property bool _useFahrenheit: SettingsData.useFahrenheit
+    readonly property bool _weatherEnabled: SettingsData.weatherEnabled
     readonly property string _localAbbr: daemon ? daemon.localTimezoneAbbr : ""
     readonly property var _savedCities: {
         const _rev = _daemonRevision;
@@ -26,6 +31,11 @@ Item {
     }
 
     readonly property var localCoords: {
+        const loc = typeof WeatherService !== "undefined" ? WeatherService.location : null;
+        if (loc && typeof loc.latitude === "number" && isFinite(loc.latitude)
+            && typeof loc.longitude === "number" && isFinite(loc.longitude)) {
+            return { lat: loc.latitude, lon: loc.longitude };
+        }
         const iana = daemon ? daemon.localTimezoneIana : "";
         if (iana) {
             const byDaemon = ClockEngineMod.findCityCoordinates(null, iana);
@@ -38,6 +48,44 @@ Item {
         } catch (e) {
             return null;
         }
+    }
+
+    readonly property var localWeather: {
+        if (!_weatherEnabled || typeof WeatherService === "undefined")
+            return null;
+        const w = WeatherService.weather;
+        if (!w || !w.available)
+            return null;
+        const _f = _useFahrenheit;
+        return {
+            icon: WeatherService.getWeatherIcon(w.wCode, w.isDay),
+            temp: WeatherService.currentTempText(true),
+            condition: WeatherService.getWeatherCondition(w.wCode)
+        };
+    }
+
+    readonly property var cityWeatherMap: {
+        const _wrev = _weatherRevision;
+        const _f = _useFahrenheit;
+        if (!_weatherEnabled || !daemon || !daemon.worldClockWeather)
+            return ({});
+        const raw = daemon.worldClockWeather;
+        const out = {};
+        const keys = Object.keys(raw);
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const entry = raw[k];
+            if (!entry || typeof entry.tempC !== "number" || !isFinite(entry.tempC))
+                continue;
+            const icon = typeof WeatherService !== "undefined"
+                ? WeatherService.getWeatherIcon(entry.wCode, entry.isDay)
+                : "cloud";
+            const temp = typeof WeatherService !== "undefined"
+                ? WeatherService.formatTemp(entry.tempC, true, true)
+                : Math.round(entry.tempC) + "°";
+            out[k] = { icon: icon, temp: temp };
+        }
+        return out;
     }
 
     readonly property var localDisplay: {
@@ -137,14 +185,46 @@ Item {
         }
     }
 
-    onLiveChanged: if (live) root.nowMs = Date.now()
-    Component.onCompleted: root.nowMs = Date.now()
+    function _syncWeather(active) {
+        if (typeof WeatherService !== "undefined") {
+            if (active !== _weatherRefHeld) {
+                _weatherRefHeld = active;
+                if (active)
+                    WeatherService.addRef();
+                else
+                    WeatherService.removeRef();
+            }
+        }
+        if (active && daemon && typeof daemon.refreshWorldClockWeather === "function") {
+            daemon.refreshWorldClockWeather(false);
+        }
+    }
+
+    onLiveChanged: {
+        if (live)
+            root.nowMs = Date.now();
+        _syncWeather(live && visible);
+    }
+    onVisibleChanged: _syncWeather(live && visible)
+    onDaemonChanged: if (live && visible) _syncWeather(true)
+    Component.onCompleted: {
+        root.nowMs = Date.now();
+        _syncWeather(live && visible);
+    }
+    Component.onDestruction: _syncWeather(false)
 
     Timer {
         interval: 1000
         repeat: true
         running: root.live && root.visible
         onTriggered: root.nowMs = Date.now()
+    }
+
+    Timer {
+        interval: 900000
+        repeat: true
+        running: root.live && root.visible && root._weatherEnabled
+        onTriggered: if (root.daemon) root.daemon.refreshWorldClockWeather(false)
     }
 
     ColumnLayout {
@@ -210,12 +290,68 @@ Item {
                             }
                         }
 
-                        StyledText {
+                        Row {
                             width: parent.width
-                            text: root._localMetaText
-                            font.pixelSize: Theme.fontSizeSmall
-                            color: heroCard.mutedColor
-                            elide: Text.ElideRight
+                            spacing: Theme.spacingXS
+
+                            StyledText {
+                                id: localMetaText
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - (localWeatherItem.visible ? localWeatherItem.implicitWidth + parent.spacing : 0))
+                                text: root._localMetaText
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: heroCard.mutedColor
+                                elide: Text.ElideRight
+                            }
+
+                            Item {
+                                id: localWeatherItem
+                                visible: root.localWeather !== null
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: localWeatherRow.implicitWidth
+                                implicitHeight: localWeatherRow.implicitHeight
+
+                                Row {
+                                    id: localWeatherRow
+                                    spacing: 3
+
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "·"
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        color: heroCard.mutedColor
+                                    }
+
+                                    DIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: root.localWeather ? root.localWeather.icon : ""
+                                        size: 15
+                                        color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor
+                                    }
+
+                                    StyledText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.localWeather ? root.localWeather.temp : ""
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.weight: Theme.fontWeightMedium
+                                        font.features: ({ "tnum": 1 })
+                                        color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: localWeatherArea
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (typeof PopoutService !== "undefined" && typeof PopoutService.openDankDash === "function") {
+                                            PopoutService.openDankDash("weather");
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -266,8 +402,10 @@ Item {
                     id: worldMap
                     width: parent.width
                     cities: root.cityDisplays
+                    cityWeather: root.cityWeatherMap
                     localCoords: root.localCoords
                     localTimeText: root.localDisplay.displayTime
+                    localWeather: root.localWeather
                     nowMs: root.nowMs
                     hoveredCityId: root.hoveredCityId
                     surfaceColor: heroCard.color
@@ -422,6 +560,7 @@ Item {
                     id: cityRow
                     required property int index
                     readonly property var city: root.cityDisplays[index] ?? null
+                    readonly property var weather: city && root.cityWeatherMap ? (root.cityWeatherMap[city.id] || null) : null
                     readonly property bool isHovered: city !== null && root.hoveredCityId === city.id
 
                     width: ListView.view.width
@@ -515,24 +654,52 @@ Item {
                             visible: !root.managingCities
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.spacingXXS
+                            spacing: Theme.spacingM
 
-                            StyledText {
-                                id: cityTimeDigits
-                                text: cityRow.city ? cityRow.city.timeDigits : ""
-                                font.pixelSize: Theme.fontSizeXXLarge
-                                font.weight: Theme.fontWeightMedium
-                                font.features: ({ "tnum": 1 })
-                                color: citiesCard.contentColor
+                            Row {
+                                visible: cityRow.weather !== null
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 3
+
+                                DIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: cityRow.weather ? cityRow.weather.icon : ""
+                                    size: Theme.iconSizeSmall
+                                    color: citiesCard.mutedColor
+                                }
+
+                                StyledText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(implicitWidth, 28)
+                                    horizontalAlignment: Text.AlignRight
+                                    text: cityRow.weather ? cityRow.weather.temp : ""
+                                    font.pixelSize: Theme.fontSizeMedium
+                                    font.features: ({ "tnum": 1 })
+                                    color: citiesCard.mutedColor
+                                }
                             }
 
-                            StyledText {
-                                visible: cityRow.city && cityRow.city.period !== ""
-                                anchors.baseline: cityTimeDigits.baseline
-                                text: cityRow.city ? cityRow.city.period : ""
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: Theme.fontWeightMedium
-                                color: citiesCard.mutedColor
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Theme.spacingXXS
+
+                                StyledText {
+                                    id: cityTimeDigits
+                                    text: cityRow.city ? cityRow.city.timeDigits : ""
+                                    font.pixelSize: Theme.fontSizeXXLarge
+                                    font.weight: Theme.fontWeightMedium
+                                    font.features: ({ "tnum": 1 })
+                                    color: citiesCard.contentColor
+                                }
+
+                                StyledText {
+                                    visible: cityRow.city && cityRow.city.period !== ""
+                                    anchors.baseline: cityTimeDigits.baseline
+                                    text: cityRow.city ? cityRow.city.period : ""
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.weight: Theme.fontWeightMedium
+                                    color: citiesCard.mutedColor
+                                }
                             }
                         }
 

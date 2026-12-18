@@ -308,6 +308,21 @@ ShellRoot {
                     daemon.addWorldClock("london")
                     daemon.addWorldClock("tokyo")
                     daemon.addWorldClock("sydney")
+                    daemon.worldClockWeather = {
+                        "new-york": { tempC: 8, wCode: 2, isDay: true, fetchedAtMs: Date.now() },
+                        "london": { tempC: 6, wCode: 61, isDay: false, fetchedAtMs: Date.now() },
+                        "tokyo": { tempC: 11, wCode: 0, isDay: true, fetchedAtMs: Date.now() },
+                        "sydney": { tempC: 23, wCode: 1, isDay: true, fetchedAtMs: Date.now() }
+                    }
+                    daemon.weatherRevision += 1
+                    WeatherService.weather = Object.assign({}, WeatherService.weather, {
+                        available: true,
+                        loading: false,
+                        temp: 16,
+                        tempF: 61,
+                        wCode: 0,
+                        isDay: false
+                    })
                     click(findButton(tab, "Done"))
                     break
                 case 41: {
@@ -320,7 +335,7 @@ ShellRoot {
                 }
                 case 42: {
                     const map = findItem(tab, item => item._pinCities !== undefined)
-                    check(map && map._activeTooltip && map._activeTooltip.label === "Tokyo", "Hovered pin tooltip missing")
+                    check(map && map._activeTooltip && map._activeTooltip.label === "Tokyo" && map._activeTooltip.weatherTemp === "11°", "Hovered pin weather tooltip missing")
                     map.hoveredCityId = ""
                     click(findItem(tab, item => item.iconName === "tune"))
                     break

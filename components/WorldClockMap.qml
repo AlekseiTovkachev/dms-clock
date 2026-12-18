@@ -8,8 +8,10 @@ Item {
     id: root
 
     property var cities: []
+    property var cityWeather: ({})
     property var localCoords: null
     property string localTimeText: ""
+    property var localWeather: null
     property real nowMs: Date.now()
     property string hoveredCityId: ""
     property bool localHovered: false
@@ -51,9 +53,12 @@ Item {
             for (let i = 0; i < _pinCities.length; i++) {
                 const c = _pinCities[i];
                 if (c.id === hoveredCityId) {
+                    const w = cityWeather ? cityWeather[c.id] : null;
                     return {
                         label: c.city,
                         time: c.displayTime || c.timeDigits || "",
+                        weatherIcon: w ? (w.icon || "") : "",
+                        weatherTemp: w ? (w.temp || "") : "",
                         x: lonToX(c.lon),
                         y: latToY(c.lat),
                         isLocal: false
@@ -65,6 +70,8 @@ Item {
             return {
                 label: I18n.trFor("dmsClock", "Local"),
                 time: localTimeText,
+                weatherIcon: localWeather ? (localWeather.icon || "") : "",
+                weatherTemp: localWeather ? (localWeather.temp || "") : "",
                 x: lonToX(localCoords.lon),
                 y: latToY(localCoords.lat),
                 isLocal: true
@@ -404,6 +411,28 @@ Item {
                     font.weight: Theme.fontWeightMedium
                     font.features: ({ "tnum": 1 })
                     color: root._activeTooltip && root._activeTooltip.isLocal ? Theme.onSurfaceVariant : Theme.primary
+                }
+
+                Row {
+                    visible: root._activeTooltip && root._activeTooltip.weatherTemp !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    DIcon {
+                        visible: root._activeTooltip && root._activeTooltip.weatherIcon !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: root._activeTooltip ? root._activeTooltip.weatherIcon : ""
+                        size: 13
+                        color: Theme.onSurfaceVariant
+                    }
+
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root._activeTooltip ? root._activeTooltip.weatherTemp : ""
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.features: ({ "tnum": 1 })
+                        color: Theme.onSurfaceVariant
+                    }
                 }
             }
         }
