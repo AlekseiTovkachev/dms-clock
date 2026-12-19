@@ -6,5 +6,5 @@
 - Required DMS 2.1.1 or later for the dashboard button API.
 - Fixed silent failures when only `paplay` is installed, lost alerts at pause boundaries, and automatic Do Not Disturb cleanup on unload.
 - Preserved disabled alarms on edit and prioritized snoozed alarms on compact surfaces.
-- Added keyboard editing and focus handoff for alarms, `Escape` handling in Timers, and eight-second undo for alarm deletion and stopwatch resets with laps.
-- Preserved map-hover and bar-pill QML bindings, prevented background weather retry storms with per-city backoff, enforced plain-text rendering for user labels, and routed user-facing labels through DMS locale helpers.
+- Added seamless multi-digit time entry with auto-advance across Hour/Minute/Second fields, keyboard alarm editing, `Escape` handling in Timers, and eight-second undo for alarm deletion and stopwatch resets with laps.
+- Preserved map-hover and bar-pill QML bindings, refreshed local timezone labels immediately on system offset changes, prevented background weather retry storms with per-city backoff, enforced plain-text rendering for user labels, and routed user-facing labels through DMS locale helpers.
