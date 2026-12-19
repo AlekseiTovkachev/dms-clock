@@ -45,6 +45,11 @@ QtObject {
     readonly property var ringingAlerts: snapshot?.ringingAlerts ?? []
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot?.hasActiveWork === true
+    readonly property bool _needsSecondTicks: ringingAlerts.some(a => a?.sourceType === "timer" && settings?.timerOvertimeEnabled !== false)
+        || stopwatchRunning || pomodoro?.status === "running" || timers.some(t => t?.status === "running")
+    readonly property bool ticksSeconds: _needsSecondTicks
+    readonly property bool _hasIdleSchedule: worldClocks.length > 0 || hasRingingAlerts
+        || alarms.some(a => a?.enabled === true || Number.isFinite(a?.snoozeUntilMs))
     readonly property bool barVisible: snapshot?.barVisible === true
     property real nowMs: Date.now()
 
@@ -252,6 +257,8 @@ QtObject {
     function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs
         const currentLocalOffset = ClockEngineMod.getLocalOffsetMinutes(effectiveNow)
+        if (root.localTimezoneOffsetMinutes !== null && currentLocalOffset !== root.localTimezoneOffsetMinutes && !root._timezoneRefreshBusy)
+            Qt.callLater(root._tickNow)
         const matchingAbbr = root.localTimezoneOffsetMinutes === null || root.localTimezoneOffsetMinutes === currentLocalOffset ? root.localTimezoneAbbr : ""
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, { localOffsetMinutes: currentLocalOffset, localTimezoneAbbr: matchingAbbr, translate: tr })
     }
@@ -312,33 +319,48 @@ QtObject {
     }
 
     function _nextTickInterval(now) {
-        const toNextSecond = 1000 - (now % 1000)
-        let delay = toNextSecond < 50 ? toNextSecond + 1000 : toNextSecond
-        if (!root.hasActiveWork) return delay
         let nextDeadline = Infinity
-        for (const t of root.timers) if (t?.status === "running" && typeof t.endAtMs === "number") nextDeadline = Math.min(nextDeadline, t.endAtMs)
-        if (root.pomodoro?.status === "running" && typeof root.pomodoro.endAtMs === "number") nextDeadline = Math.min(nextDeadline, root.pomodoro.endAtMs)
-        for (const a of root.alarms) if (typeof a?.snoozeUntilMs === "number") nextDeadline = Math.min(nextDeadline, a.snoozeUntilMs)
-        for (const al of root.ringingAlerts) if (typeof al?.autoStopAtMs === "number") nextDeadline = Math.min(nextDeadline, al.autoStopAtMs)
-        if (isFinite(nextDeadline)) delay = Math.min(delay, Math.max(10, Math.ceil(nextDeadline - now)))
-        return delay
+        for (const t of root.timers) if (t?.status === "running" && Number.isFinite(t.endAtMs)) nextDeadline = Math.min(nextDeadline, t.endAtMs)
+        if (root.pomodoro?.status === "running" && Number.isFinite(root.pomodoro.endAtMs)) nextDeadline = Math.min(nextDeadline, root.pomodoro.endAtMs)
+        for (const a of root.alarms) if (Number.isFinite(a?.snoozeUntilMs)) nextDeadline = Math.min(nextDeadline, a.snoozeUntilMs)
+        for (const al of root.ringingAlerts) if (Number.isFinite(al?.autoStopAtMs)) nextDeadline = Math.min(nextDeadline, al.autoStopAtMs)
+
+        if (root._needsSecondTicks) {
+            const toNextSecond = 1000 - (now % 1000)
+            const secondDelay = toNextSecond < 50 ? toNextSecond + 1000 : toNextSecond
+            return isFinite(nextDeadline) ? Math.min(secondDelay, Math.max(10, Math.ceil(nextDeadline - now))) : secondDelay
+        }
+        // Wake directly at a pending snooze or non-overtime auto-stop deadline (capped to 30m for 32-bit Timer safety).
+        if (isFinite(nextDeadline)) return Math.max(10, Math.min(30 * 60000, Math.ceil(nextDeadline - now)))
+        return 0
     }
 
     function _scheduleNextTick(now) {
-        _engineTickTimer.interval = _nextTickInterval(now)
-        _engineTickTimer.restart()
+        const delay = _nextTickInterval(now)
+        if (delay > 0) { _engineTickTimer.interval = delay; _engineTickTimer.restart() }
+        else _engineTickTimer.stop()
+    }
+
+    function _tickNow(now) {
+        const effectiveNow = Number.isFinite(now) ? now : Date.now()
+        const result = _ensureEngine().tickIfChanged(effectiveNow)
+        if (result) _commitResult(result)
+        else {
+            if (root._needsSecondTicks) root.nowMs = effectiveNow
+            _scheduleNextTick(effectiveNow)
+        }
+    }
+
+    readonly property SystemClock _idleMinuteClock: SystemClock {
+        enabled: !root._needsSecondTicks && root._hasIdleSchedule
+        precision: SystemClock.Minutes
+        onEnabledChanged: if (enabled) Qt.callLater(root._tickNow)
+        onDateChanged: { const ms = date?.getTime(); root._tickNow(Number.isFinite(ms) ? Math.max(Date.now(), ms) : Date.now()) }
     }
 
     readonly property Timer _engineTickTimer: Timer {
-        interval: 1000; repeat: false; running: true
-        onTriggered: {
-            const now = Date.now(), result = root._ensureEngine().tickIfChanged(now)
-            if (result) root._commitResult(result)
-            else {
-                if (root.hasActiveWork) root.nowMs = now
-                root._scheduleNextTick(now)
-            }
-        }
+        interval: 1000; repeat: false; running: false
+        onTriggered: root._tickNow(Date.now())
     }
 
     readonly property Component _timezoneRefreshProcessComponent: Component {

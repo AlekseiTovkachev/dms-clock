@@ -1049,6 +1049,12 @@ ShellRoot {
                         && daemon.timers[1].durationMs === 120000 && daemon.timers[1].label === "Ramen", "Keypad Enter did not create exactly one All-mode timer")
                     clearTimers(); kbLauncherLoader.active = false
                     checkClockHome()
+                    clearTimers(); clearAlarms()
+                    for (const c of daemon.worldClocks.slice()) daemon.removeWorldClock(c.id)
+                    daemon.dispatch({type: "stopwatchReset"})
+                    daemon.dispatch({type: "pomodoroReset", resetCycle: true})
+                    check(!daemon._engineTickTimer.running && !daemon._idleMinuteClock.enabled,
+                        "Idle daemon kept background timer running")
                     console.log("SURFACES PASS")
                     Qt.quit()
                     break

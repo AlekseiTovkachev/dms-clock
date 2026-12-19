@@ -80,8 +80,10 @@ ShellRoot {
                     check(new Date(nyFutureMs).getHours() === futureHour && new Date(nyFutureMs).getMinutes() === 30, "NY future mismatch")
                     nyPreviewMs = launcher.getItems("alarm 07:30")[0]?.nextRingMs ?? 0
                     check(new Date(nyPreviewMs).getHours() === 7 && new Date(nyPreviewMs).getMinutes() === 30, "NY preview mismatch")
+                    check(daemon._engineTickTimer.interval > 1000, "Snoozed alarm should not poll at 1 Hz: " + daemon._engineTickTimer.interval)
                     swapped = true; console.warn("READY_FOR_TZ_SWAP"); return
                 }
+                daemon.getSurfaceProjection(now)
                 if (daemon.localTimezoneIana !== "Asia/Tokyo" || daemon.localTimezoneAbbr !== "JST" || daemon.localTimezoneOffsetMinutes !== 540) {
                     if (phase > 30) throw Error("Timed out waiting for Tokyo refresh: " + daemon.localTimezoneIana)
                     return

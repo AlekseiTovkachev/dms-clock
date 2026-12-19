@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Common
 import qs.Services
 import qs.DCommon.Common as DC
@@ -83,9 +84,21 @@ DashCardComponent {
     onClicked: if (daemon && projection?.targetSubTab) daemon.setActiveSubTab(projection.targetSubTab)
     onLiveChanged: if (live) { nowMs = Date.now(); frameTime = nowMs }
 
+    readonly property bool _needsSecondTicks: (root.isActive && (root.kind === "timer" || root.kind === "pomodoro" || root.kind === "stopwatch"))
+        || (root.isRinging && root.projection?.alertSourceType === "timer" && root.daemon?.settings?.timerOvertimeEnabled !== false)
+
+    SystemClock {
+        id: idleClock
+        enabled: root.live && !root._needsSecondTicks
+        precision: SystemClock.Minutes
+        onEnabledChanged: if (enabled) root.nowMs = Date.now()
+        onDateChanged: { const ms = date?.getTime(); if (Number.isFinite(ms)) root.nowMs = ms }
+    }
+
     Timer {
         interval: root.kind === "stopwatch" && root.isActive ? 50 : 1000
-        repeat: true; running: root.live; triggeredOnStart: true; onTriggered: root.nowMs = Date.now()
+        repeat: true; running: root.live && root._needsSecondTicks
+        triggeredOnStart: true; onTriggered: root.nowMs = Date.now()
     }
 
     FrameAnimation {

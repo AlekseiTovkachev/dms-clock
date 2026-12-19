@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
@@ -90,7 +91,12 @@ Item {
     Component.onCompleted: { nowMs = Date.now(); _syncWeather(live && visible) }
     Component.onDestruction: _syncWeather(false)
 
-    Timer { interval: 1000; repeat: true; running: root.live && root.visible; onTriggered: root.nowMs = Date.now() }
+    SystemClock {
+        enabled: root.live && root.visible
+        precision: SystemClock.Seconds
+        onEnabledChanged: if (enabled) root.nowMs = Date.now()
+        onDateChanged: { const ms = date?.getTime(); if (Number.isFinite(ms)) root.nowMs = ms }
+    }
     Timer { interval: root.daemon?.weatherTtlMs ?? 900000; repeat: true; running: root.live && root.visible && root._weatherEnabled; onTriggered: root.daemon?.refreshWorldClockWeather(false) }
 
     component CityHeader: Row {
