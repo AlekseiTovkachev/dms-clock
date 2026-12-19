@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-19
+
+- Replaced the 250 ms background daemon polling loop with a 1-second-aligned deadline timer, leaving sub-second animation strictly to visible views.
+- Replaced hardcoded font, icon, button, pill, and row pixel sizes with DMS `Theme` tokens across Clock views and components.
+- Derived World Clock map night-side canvas shading from `Theme.scrimColor` instead of hardcoded black RGBA values.
+- Migrated all Clock list views to DMS `DListView`.
+
 ## 0.2.0 — 2026-12-19
 
 - Added the DMS launcher surface: start named timers (`timer 20m Pizza` or `clock 20m Pizza`), pause/resume/dismiss individual countdowns and start presets (`timer` / `clock timer`), control Stopwatch and Pomodoro, preview and create one-time alarms with confirmation toasts (`alarm 07:30`, `alarm 7:30 am`) plus `alarm snooze` / `alarm dismiss`, and open the `clock` overview with active work, next alarm, and visible-tab shortcuts. [#33](https://github.com/AlekseiTovkachev/dms-clock/issues/33) [#43](https://github.com/AlekseiTovkachev/dms-clock/issues/43)
