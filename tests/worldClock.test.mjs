@@ -144,4 +144,21 @@ test("ClockEngine world clock CRUD, reorder, and batched timezone refresh bounda
   // Hourly refresh probes local zone even with zero saved cities
   const emptyEng = createClockEngine({ nowMs: t0 + 4000 });
   assert.deepEqual(emptyEng.tick(t0 + 5000).effects, [{ type: "refreshTimezones", ianas: [] }]);
+
+  // Live local timezone offset change triggers immediate refresh within the same 30-minute bucket
+  const origGetTzOffset = Date.prototype.getTimezoneOffset;
+  let fakeOffset = -120;
+  Date.prototype.getTimezoneOffset = () => fakeOffset;
+  try {
+    const tzEng = createClockEngine({ nowMs: t0 });
+    tzEng.dispatch({ type: "addWorldClock", catalogId: "tokyo" }, t0);
+    assert.equal(tzEng.tickIfChanged(t0 + 1000), null);
+    fakeOffset = 300; // switched to UTC-5 mid-bucket
+    const changed = tzEng.tickIfChanged(t0 + 2000);
+    assert.ok(changed);
+    assert.deepEqual(changed.effects, [{ type: "refreshTimezones", ianas: ["Asia/Tokyo"] }]);
+    assert.equal(tzEng.tickIfChanged(t0 + 3000), null);
+  } finally {
+    Date.prototype.getTimezoneOffset = origGetTzOffset;
+  }
 });

@@ -55,6 +55,7 @@ import {
   addWorldClockCity,
   applyWorldClockOffsets,
   collectUniqueIanas,
+  getLocalOffsetMinutes,
   getTimezoneRefreshBucket,
   removeWorldClockCity,
   reorderWorldClockCities,
@@ -152,11 +153,13 @@ export class ClockEngine {
   private _systemUse24Hour = true;
   private _lastAudioStream: AudioStreamState = { ...SILENT_AUDIO_STREAM };
   private _lastTimezoneBucket: number;
+  private _lastLocalOffsetMinutes: number;
 
   constructor(options?: ClockEngineOptions) {
     const opts = options || {};
     this._nowMs = finiteNow(opts.nowMs, Date.now());
     this._lastTimezoneBucket = getTimezoneRefreshBucket(this._nowMs);
+    this._lastLocalOffsetMinutes = getLocalOffsetMinutes(this._nowMs);
     this._settings = normalizeSettings(opts.rawSettings);
     this._state = opts.rawState !== undefined
       ? hydratePersistedState(opts.rawState, this._settings)
@@ -416,6 +419,7 @@ export class ClockEngine {
     const now = finiteNow(nowMs, this._nowMs);
     this._nowMs = now;
     this._lastTimezoneBucket = getTimezoneRefreshBucket(now);
+    this._lastLocalOffsetMinutes = getLocalOffsetMinutes(now);
     this._lastAudioStream = { ...SILENT_AUDIO_STREAM };
     this._deletedAlarm = undefined;
     this._resetStopwatch = undefined;
@@ -467,8 +471,10 @@ export class ClockEngine {
     if (this._resetStopwatch && now >= this._resetStopwatch.until) this._resetStopwatch = undefined;
     if (this._deletedAlarm && now >= this._deletedAlarm.until) this._deletedAlarm = undefined;
     const bucket = getTimezoneRefreshBucket(now);
-    if (bucket !== this._lastTimezoneBucket) {
+    const localOffset = getLocalOffsetMinutes(now);
+    if (bucket !== this._lastTimezoneBucket || localOffset !== this._lastLocalOffsetMinutes) {
       this._lastTimezoneBucket = bucket;
+      this._lastLocalOffsetMinutes = localOffset;
       effects.push({ type: "refreshTimezones", ianas: collectUniqueIanas(this._state.worldClocks) });
     }
 

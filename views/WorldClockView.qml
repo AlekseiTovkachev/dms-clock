@@ -65,10 +65,13 @@ Item {
 
     readonly property var localDisplay: {
         void _daemonRevision;
+        const currentOffset = ClockEngineMod.getLocalOffsetMinutes(root.nowMs);
+        const cachedOffset = daemon?.localTimezoneOffsetMinutes ?? null;
+        const abbr = cachedOffset === null || cachedOffset === currentOffset ? root._localAbbr : "";
         return ClockEngineMod.computeLocalClockDisplay(
             root.nowMs,
-            ClockEngineMod.getLocalOffsetMinutes(root.nowMs),
-            root._localAbbr,
+            currentOffset,
+            abbr,
             root._use24Hour
         );
     }

@@ -50,6 +50,7 @@ QtObject {
     property real nowMs: Date.now()
 
     property string localTimezoneAbbr: ""
+    property var localTimezoneOffsetMinutes: null
     property string localTimezoneIana: ""
     property var worldClockWeather: ({})
     property int weatherRevision: 0
@@ -323,9 +324,16 @@ QtObject {
         const localIana = ClockEngineMod.parseLocalIanaFromTimezoneOutput(stdoutText || "");
         let localChanged = false;
         const localInfo = parsed[ClockEngineMod.LOCAL_TIMEZONE_KEY];
-        if (localInfo?.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
-            root.localTimezoneAbbr = localInfo.abbr;
-            localChanged = true;
+        if (localInfo) {
+            if (localInfo.abbr && localInfo.abbr !== root.localTimezoneAbbr) {
+                root.localTimezoneAbbr = localInfo.abbr;
+                localChanged = true;
+            }
+            if (typeof localInfo.offsetMinutes === "number" && isFinite(localInfo.offsetMinutes)
+                && localInfo.offsetMinutes !== root.localTimezoneOffsetMinutes) {
+                root.localTimezoneOffsetMinutes = localInfo.offsetMinutes;
+                localChanged = true;
+            }
         }
         if (localIana && localIana !== root.localTimezoneIana) {
             root.localTimezoneIana = localIana;
@@ -348,8 +356,14 @@ QtObject {
 
     function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs;
+        const currentLocalOffset = ClockEngineMod.getLocalOffsetMinutes(effectiveNow);
+        const matchingAbbr = root.localTimezoneOffsetMinutes === null
+            || root.localTimezoneOffsetMinutes === currentLocalOffset
+            ? root.localTimezoneAbbr
+            : "";
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, {
-            localTimezoneAbbr: root.localTimezoneAbbr,
+            localOffsetMinutes: currentLocalOffset,
+            localTimezoneAbbr: matchingAbbr,
             translate: text => I18n.trFor("dmsClock", text)
         });
     }
