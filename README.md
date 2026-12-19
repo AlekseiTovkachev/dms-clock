@@ -145,4 +145,6 @@ To test another DMS version, pass its shell directory to `bash tests/release.sh 
 
 Before publishing, listen for a real alarm on the intended output device, suspend and resume during a countdown, and check alarms and world clocks after changing time zones.
 
-[MIT license](LICENSE)
+## License
+
+Plugin code is licensed under the [MIT license](LICENSE). The bundled [offline World Clock index](data/README.md) (`data/places.tsv`) is derived from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [OurAirports](https://ourairports.com/data/) (public domain), and [OpenStreetMap](https://www.openstreetmap.org/copyright) / [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)). See [data/README.md](data/README.md) for attribution and rebuild steps.
