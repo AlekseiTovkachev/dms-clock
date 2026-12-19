@@ -36,8 +36,8 @@ test("surface projection cascades deterministically through active, snoozed, pau
   const pausedTimer = check("timer", "Resume", "+1 min", true);
   assert.equal(pausedTimer.icon, "pause");
   assert.deepEqual(pausedTimer.primaryAction.command, { type: "resumeTimer", id: "tmr-1" });
-  send({ type: "deleteTimer", id: "tmr-1" }); check("pomodoro", "Resume", "Skip", true);
-  send({ type: "pomodoroReset", resetCycle: true }); check("stopwatch", "Resume", null, true);
+  send({ type: "deleteTimer", id: "tmr-1" }); check("pomodoro", "Resume", "Reset", true);
+  send({ type: "pomodoroReset", resetCycle: true }); check("stopwatch", "Resume", "Reset", true);
   send({ type: "stopwatchReset" }); check("alarm", null, null);
   send({ type: "toggleAlarm", id: "alm-1", enabled: false }); check("worldClock", null, null);
 });
@@ -234,14 +234,43 @@ test("deleting a paused timer from the pill removes only that countdown across r
 
 test("capsule reports lap count while running and paused, then clears it on reset", () => {
   const engine = createClockEngine({ nowMs: BASE_NOW });
-  const title = () => engine.getSurfaceProjection(BASE_NOW + 3000, true).quickItems[0]?.title;
+  const row = () => engine.getSurfaceProjection(BASE_NOW + 3000, true).quickItems[0];
   engine.dispatch({ type: "stopwatchStart" }, BASE_NOW);
-  assert.equal(title(), "Stopwatch");
+  assert.equal(row()?.title, "Stopwatch");
+  assert.equal(row()?.secondary?.label, "Lap");
   engine.dispatch({ type: "stopwatchLap" }, BASE_NOW + 1000);
-  assert.equal(title(), "Stopwatch · 1 lap");
+  assert.equal(row()?.title, "Stopwatch · 1 lap");
   engine.dispatch({ type: "stopwatchLap" }, BASE_NOW + 2000);
   engine.dispatch({ type: "stopwatchPause" }, BASE_NOW + 3000);
-  assert.equal(title(), "Stopwatch · 2 laps");
-  engine.dispatch({ type: "stopwatchReset" }, BASE_NOW + 3000);
-  assert.equal(title(), undefined);
+  assert.equal(row()?.title, "Stopwatch · 2 laps");
+  assert.equal(row()?.primary.label, "Resume");
+  assert.equal(row()?.secondary?.label, "Reset");
+  assert.equal(row()?.secondary?.danger, true);
+  assert.ok(engine.dispatch(row().secondary.command, BASE_NOW + 3000).effects.some((e) => e.type === "persistState"));
+  assert.equal(row(), undefined);
+  assert.equal(engine.getSnapshot(BASE_NOW + 3000).barVisible, false);
+  const restored = createClockEngine({ nowMs: BASE_NOW + 4000, rawState: engine.serializeState() });
+  assert.equal(restored.getSnapshot(BASE_NOW + 4000).state.stopwatch.accumulatedMs, 0);
+  assert.equal(restored.getSnapshot(BASE_NOW + 4000).state.stopwatch.laps.length, 0);
+});
+
+test("resetting a paused Pomodoro from the pill clears the paused phase while preserving cycle progress", () => {
+  const engine = createClockEngine({ nowMs: BASE_NOW });
+  const row = (t) => engine.getSurfaceProjection(t, true).quickItems[0];
+  engine.dispatch({ type: "pomodoroSkip" }, BASE_NOW); // advance to Short Break (1 completed work session)
+  engine.dispatch({ type: "pomodoroStart" }, BASE_NOW);
+  assert.equal(row(BASE_NOW + 1000)?.secondary?.label, "Skip");
+  engine.dispatch({ type: "pomodoroPause" }, BASE_NOW + 5000);
+  const paused = row(BASE_NOW + 5000);
+  assert.equal(paused?.primary.label, "Resume");
+  assert.equal(paused?.secondary?.label, "Reset");
+  assert.equal(paused?.secondary?.danger, true);
+  assert.ok(engine.dispatch(paused.secondary.command, BASE_NOW + 5000).effects.some((e) => e.type === "persistState"));
+  assert.equal(row(BASE_NOW + 5000), undefined);
+  assert.equal(engine.getSnapshot(BASE_NOW + 5000).barVisible, false);
+  const restored = createClockEngine({ nowMs: BASE_NOW + 6000, rawState: engine.serializeState() }).getSnapshot(BASE_NOW + 6000).state.pomodoro;
+  assert.equal(restored.status, "idle");
+  assert.equal(restored.phase, "shortBreak");
+  assert.equal(restored.completedWorkSessions, 1);
+  assert.equal(restored.remainingMs, restored.durationMs);
 });

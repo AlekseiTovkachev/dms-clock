@@ -40,11 +40,15 @@ const timerActions = (timer) => ({
 });
 const pomodoroActions = (running) => ({
     primary: playPauseAction(running, { type: "pomodoroPause" }, { type: "pomodoroStart" }),
-    secondary: { label: "Skip", icon: "skip_next", command: { type: "pomodoroSkip" } },
+    secondary: running
+        ? { label: "Skip", icon: "skip_next", command: { type: "pomodoroSkip" } }
+        : { label: "Reset", icon: "restart_alt", danger: true, command: { type: "pomodoroReset" } },
 });
 const stopwatchActions = (running) => ({
     primary: playPauseAction(running, { type: "stopwatchPause" }, { type: "stopwatchStart" }),
-    secondary: running ? { label: "Lap", icon: "flag", command: { type: "stopwatchLap" } } : null,
+    secondary: running
+        ? { label: "Lap", icon: "flag", command: { type: "stopwatchLap" } }
+        : { label: "Reset", icon: "restart_alt", danger: true, command: { type: "stopwatchReset" } },
 });
 function buildAlertRow(alert, settings, now, tr) {
     const [icon, fallbackTitle, fallbackSub] = ALERT_META[alert.sourceType];

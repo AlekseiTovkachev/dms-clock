@@ -50,12 +50,16 @@ const timerActions = (timer: TimerItem) => ({
 
 const pomodoroActions = (running: boolean) => ({
   primary: playPauseAction(running, { type: "pomodoroPause" }, { type: "pomodoroStart" }),
-  secondary: { label: "Skip", icon: "skip_next", command: { type: "pomodoroSkip" } } as SurfaceAction,
+  secondary: running
+    ? ({ label: "Skip", icon: "skip_next", command: { type: "pomodoroSkip" } } as SurfaceAction)
+    : ({ label: "Reset", icon: "restart_alt", danger: true, command: { type: "pomodoroReset" } } as SurfaceAction),
 });
 
 const stopwatchActions = (running: boolean) => ({
   primary: playPauseAction(running, { type: "stopwatchPause" }, { type: "stopwatchStart" }),
-  secondary: running ? { label: "Lap", icon: "flag", command: { type: "stopwatchLap" } } as SurfaceAction : null,
+  secondary: running
+    ? ({ label: "Lap", icon: "flag", command: { type: "stopwatchLap" } } as SurfaceAction)
+    : ({ label: "Reset", icon: "restart_alt", danger: true, command: { type: "stopwatchReset" } } as SurfaceAction),
 });
 
 function buildAlertRow(alert: RingingAlert, settings: ClockSettings, now: number, tr: (text: string) => string): SurfaceAlertRow {
