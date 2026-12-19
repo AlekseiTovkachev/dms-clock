@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — 2026-12-19
 
-- Added five clock modes, dashboard and bar controls, saved sessions and IPC.
-- Fixed silent failures when only paplay is installed, lost alerts at pause boundaries, and automatic DND cleanup.
-- Preserved disabled alarms on edit and prioritized snooze controls.
-- Added keyboard editing for alarm rows and eight-second undo for alarm deletion and stopwatch resets with laps. Undo restores a paused stopwatch and expires when another run starts.
-- Required DMS 2.1.1 or later for the button API used by the dashboard.
+- Added five clock modes (Alarms, World Clock, Timers, Stopwatch, Pomodoro), DDash Overview card, DankBar pill, settings UI, saved sessions, and IPC commands.
+- Required DMS 2.1.1 or later for the dashboard button API.
+- Fixed silent failures when only `paplay` is installed, lost alerts at pause boundaries, and automatic Do Not Disturb cleanup on unload.
+- Preserved disabled alarms on edit and prioritized snoozed alarms on compact surfaces.
+- Added keyboard editing and focus handoff for alarms, `Escape` handling in Timers, and eight-second undo for alarm deletion and stopwatch resets with laps.
+- Preserved map-hover and bar-pill QML bindings, prevented background weather retry storms with per-city backoff, enforced plain-text rendering for user labels, and routed user-facing labels through DMS locale helpers.
