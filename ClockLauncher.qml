@@ -241,7 +241,11 @@ QtObject {
                 pluginService?.requestLauncherUpdate?.("dmsClock")
                 return
             }
-            return daemon.dispatch({ type: "addAlarm", hour: input.hour, minute: input.minute, enabled: true, weekdays: [] }, now)
+            const before = daemon.alarms.length
+            daemon.dispatch({ type: "addAlarm", hour: input.hour, minute: input.minute, enabled: true, weekdays: [] }, now)
+            if (daemon.alarms.length > before)
+                ToastService.showInfo(tr("Alarm set") + " · " + preview.scheduleLabel, preview.relativeLabel, "", "dmsClock")
+            return
         }
         case "sessionControl": {
             const choice = sessionChoice(item.id)
