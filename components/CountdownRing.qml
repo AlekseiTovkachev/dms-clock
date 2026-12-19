@@ -28,7 +28,7 @@ DRingGauge {
         StyledText {
             width: parent.width; text: root.readout
             horizontalAlignment: Text.AlignHCenter; font.features: ({ "tnum": 1 })
-            font.pixelSize: root.width * 0.21; minimumPixelSize: 16; fontSizeMode: Text.HorizontalFit
+            font.pixelSize: Math.max(Theme.fontSizeMedium, Math.round(root.width * 0.21)); minimumPixelSize: Theme.fontSizeMedium; fontSizeMode: Text.HorizontalFit
             font.weight: Theme.fontWeightMedium; color: root.readoutColor
         }
         StyledText {

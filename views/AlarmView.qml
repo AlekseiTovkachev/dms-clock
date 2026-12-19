@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.Common
 import qs.DCommon.Widgets
 import "../components"
@@ -110,7 +111,12 @@ Item {
 
     onLiveChanged: if (live) nowMs = Date.now()
     Component.onCompleted: nowMs = Date.now()
-    Timer { interval: 15000; repeat: true; running: root.live && root.visible; onTriggered: root.nowMs = Date.now() }
+    SystemClock {
+        enabled: root.live && root.visible
+        precision: SystemClock.Minutes
+        onEnabledChanged: if (enabled) root.nowMs = Date.now()
+        onDateChanged: { const ms = date?.getTime(); if (Number.isFinite(ms)) root.nowMs = ms }
+    }
     Timer { id: undoDelete; interval: 8000; property string alarmId }
 
     component AlarmStepper: DigitStepper {

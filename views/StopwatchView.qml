@@ -51,7 +51,7 @@ Item {
         required property real duration
         text: ClockEngineMod.formatStopwatchDuration(duration)
         font.features: ({ "tnum": 1 }); font.pixelSize: Theme.fontSizeMedium
-        horizontalAlignment: Text.AlignRight; minimumPixelSize: 11; fontSizeMode: Text.HorizontalFit
+        horizontalAlignment: Text.AlignRight; minimumPixelSize: Theme.fontSizeXSmall; fontSizeMode: Text.HorizontalFit
     }
 
     ColumnLayout {

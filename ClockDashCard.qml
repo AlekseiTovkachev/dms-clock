@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Common
 import qs.Services
 import qs.DCommon.Common as DC
@@ -83,9 +84,27 @@ DashCardComponent {
     onClicked: if (daemon && projection?.targetSubTab) daemon.setActiveSubTab(projection.targetSubTab)
     onLiveChanged: if (live) { nowMs = Date.now(); frameTime = nowMs }
 
+    readonly property bool _needsSecondTicks: (root.isActive && (root.kind === "timer" || root.kind === "pomodoro" || root.kind === "stopwatch"))
+        || (root.isRinging && root.projection?.alertSourceType === "timer" && root.daemon?.settings?.timerOvertimeEnabled !== false)
+
+    // Changing the projection can switch clocks. Finish that binding before updating its time.
+    function refreshClock() {
+        const boundary = idleClock.enabled ? idleClock.date?.getTime() : undefined
+        nowMs = Number.isFinite(boundary) ? Math.max(Date.now(), boundary) : Date.now()
+    }
+
+    SystemClock {
+        id: idleClock
+        enabled: root.live && root.visible && !root._needsSecondTicks
+        precision: root.isExpandedHeight && root.kind === "worldClock" ? SystemClock.Seconds : SystemClock.Minutes
+        onEnabledChanged: if (enabled) Qt.callLater(root.refreshClock)
+        onDateChanged: Qt.callLater(root.refreshClock)
+    }
+
     Timer {
         interval: root.kind === "stopwatch" && root.isActive ? 50 : 1000
-        repeat: true; running: root.live; triggeredOnStart: true; onTriggered: root.nowMs = Date.now()
+        repeat: true; running: root.live && root.visible && root._needsSecondTicks
+        triggeredOnStart: true; onTriggered: Qt.callLater(root.refreshClock)
     }
 
     FrameAnimation {

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Common
 import qs.Services
 import qs.DCommon.Common as DC
@@ -10,9 +11,10 @@ PluginComponent {
     property var popoutService: null
     readonly property var daemon: PluginService.pluginDaemonInstances[root.pluginId] ?? null
     readonly property bool shouldShowPill: daemon ? daemon.barVisible : pluginData.barVisibility === "always"
-    readonly property real now: daemon?.hasActiveWork ? daemon.nowMs : idleTime
+    readonly property int _revision: daemon?.stateRevision ?? 0
     property real idleTime: Date.now()
-    readonly property var projection: daemon?.clockState ? daemon.getSurfaceProjection(now) : null
+    readonly property real now: daemon?.ticksSeconds ? daemon.nowMs : idleTime
+    readonly property var projection: { void _revision; return daemon?.clockState ? daemon.getSurfaceProjection(now) : null }
     readonly property var items: projection?.quickItems ?? []
     readonly property bool showingPausedItem: projection?.isPaused === true
     readonly property string pillIconName: projection?.icon ?? "alarm"
@@ -24,9 +26,16 @@ PluginComponent {
         if (!shouldShowPill && interactionActive) closePopout()
         setVisibilityOverride(shouldShowPill)
     }
+    onSurfaceLiveChanged: if (surfaceLive) idleTime = Date.now()
     Component.onCompleted: setVisibilityOverride(shouldShowPill)
 
-    Timer { running: root.surfaceLive && !root.daemon?.hasActiveWork; interval: 1000; repeat: true; triggeredOnStart: true; onTriggered: root.idleTime = Date.now() }
+    SystemClock {
+        id: idleClock
+        enabled: root.surfaceLive && root.shouldShowPill && !root.daemon?.ticksSeconds
+        precision: SystemClock.Minutes
+        onEnabledChanged: if (enabled) root.idleTime = Date.now()
+        onDateChanged: { const ms = date?.getTime(); if (Number.isFinite(ms)) root.idleTime = ms }
+    }
 
     component PillIcon: DIcon {
         id: pillIcon
