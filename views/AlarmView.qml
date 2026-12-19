@@ -4,6 +4,7 @@ import qs.Common
 import qs.DCommon.Widgets
 import "../components"
 import "../engine/engine.mjs" as ClockEngineMod
+import "../engine/timeInput.mjs" as TimeInputMod
 
 Item {
     id: root
@@ -17,6 +18,9 @@ Item {
     property int editorHour: 7
     property int editorMinute: 0
     property var editorWeekdays: []
+    property var _timeInput: TimeInputMod.createAlarmInputState(7, 0, true)
+    property bool _syncingTimeInput: false
+    readonly property var _inputView: TimeInputMod.getAlarmInputView(_timeInput)
 
     readonly property int revision: daemon?.stateRevision ?? 0
     readonly property bool use24Hour: daemon ? daemon.use24HourClock : SettingsData.use24HourClock
@@ -51,10 +55,55 @@ Item {
         ? ClockEngineMod.formatNextRingPreview(nextUpcoming.alarm, root.nowMs, root.use24Hour, root.translate)
         : null
 
-    readonly property bool editorIsPm: root.editorHour >= 12
+    readonly property bool editorIsPm: root._inputView.isPm
     readonly property int editorDisplayHour: root.use24Hour
         ? root.editorHour
         : ((root.editorHour % 12) || 12)
+
+    onUse24HourChanged: {
+        _applyTimeInput(TimeInputMod.setAlarmInputFormat(root._timeInput, root.use24Hour), false);
+    }
+    onEditorHourChanged: {
+        if (!_syncingTimeInput)
+            _resetTimeInput(editorHour, editorMinute);
+    }
+    onEditorMinuteChanged: {
+        if (!_syncingTimeInput)
+            _resetTimeInput(editorHour, editorMinute);
+    }
+
+    function _resetTimeInput(hour24, minute) {
+        const next = TimeInputMod.createAlarmInputState(hour24, minute, root.use24Hour);
+        _timeInput = next;
+    }
+
+    function _applyTimeInput(nextState, syncFocus) {
+        const prevField = root._timeInput?.focusedField ?? "hour";
+        root._timeInput = nextState;
+        const view = TimeInputMod.getAlarmInputView(nextState);
+        root._syncingTimeInput = true;
+        try {
+            if (root.editorHour !== view.hour24)
+                root.editorHour = view.hour24;
+            if (root.editorMinute !== view.minute)
+                root.editorMinute = view.minute;
+        } finally {
+            root._syncingTimeInput = false;
+        }
+        if (syncFocus && nextState.focusedField !== prevField) {
+            if (nextState.focusedField === "minute")
+                editorMinuteStepper.focusInput(false);
+            else
+                editorHourStepper.focusInput(false);
+        }
+    }
+
+    function _handleAlarmStepperKey(key) {
+        const res = TimeInputMod.handleAlarmKey(root._timeInput, key);
+        _applyTimeInput(res.state, true);
+        if (res.accepted)
+            saveEditor();
+    }
 
     implicitHeight: Math.max(mainColumn.implicitHeight, timePicker.opened ? 580 : 0)
 
@@ -65,24 +114,23 @@ Item {
 
     function openNewAlarmEditor() {
         editingAlarmId = "";
-        editorHour = new Date(Date.now() + 3600000).getHours();
-        editorMinute = 0;
+        const nextHour = new Date(Date.now() + 3600000).getHours();
+        _applyTimeInput(TimeInputMod.createAlarmInputState(nextHour, 0, root.use24Hour), false);
         editorWeekdays = [];
         editorLabelField.text = "";
         editorOpen = true;
-        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(); });
+        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(false); });
     }
 
     function openEditAlarmEditor(alarm) {
         if (!alarm)
             return;
         editingAlarmId = alarm.id;
-        editorHour = alarm.hour;
-        editorMinute = alarm.minute;
+        _applyTimeInput(TimeInputMod.createAlarmInputState(alarm.hour, alarm.minute, root.use24Hour), false);
         editorWeekdays = Array.isArray(alarm.weekdays) ? alarm.weekdays.slice() : [];
         editorLabelField.text = alarm.label || "";
         editorOpen = true;
-        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(); });
+        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(false); });
     }
 
     function closeEditor() {
@@ -95,10 +143,15 @@ Item {
     function saveEditor() {
         if (!daemon)
             return;
+        const view = TimeInputMod.getAlarmInputView(root._timeInput);
+        if (!view.valid) {
+            _applyTimeInput(Object.assign({}, root._timeInput, { submitAttempted: true }), false);
+            return;
+        }
         daemon.saveAlarm({
             id: editingAlarmId,
-            hour: editorHour,
-            minute: editorMinute,
+            hour: view.hour24,
+            minute: view.minute,
             label: editorLabelField.text,
             weekdays: editorWeekdays,
             enabled: editingAlarmId ? undefined : true
@@ -114,15 +167,6 @@ Item {
         daemon.deleteAlarm(targetId);
         undoDelete.alarmId = targetId;
         undoDelete.restart();
-    }
-
-    function setEditorHourFromDisplay(displayVal) {
-        if (root.use24Hour) {
-            root.editorHour = Math.max(0, Math.min(23, displayVal));
-        } else {
-            const base = Math.max(1, Math.min(12, displayVal)) % 12;
-            root.editorHour = root.editorIsPm ? base + 12 : base;
-        }
     }
 
     function toggleEditorWeekday(dayValue) {
@@ -200,15 +244,15 @@ Item {
                     DigitStepper {
                         id: editorHourStepper
                         unit: I18n.trFor("dmsClock", "Hour")
-                        value: root.editorDisplayHour
-                        minimum: root.use24Hour ? 0 : 1
-                        maximum: root.use24Hour ? 23 : 12
-                        zeroPad: root.use24Hour
-                        controlled: true
-                        nextStepper: editorMinuteStepper
-                        onStepped: delta => { root.editorHour = (root.editorHour + delta + 24) % 24; }
-                        onCommitted: val => root.setEditorHourFromDisplay(val)
-                        onAccepted: root.saveEditor()
+                        externalMode: true
+                        externalText: root._inputView.hourText
+                        externalInvalid: root._inputView.showHourError
+                        onStepped: delta => root._applyTimeInput(TimeInputMod.stepAlarmField(root._timeInput, "hour", delta), false)
+                        onKeyTriggered: key => root._handleAlarmStepperKey(key)
+                        onFieldFocused: {
+                            if (root._timeInput.focusedField !== "hour")
+                                root._applyTimeInput(TimeInputMod.focusAlarmField(root._timeInput, "hour"), false);
+                        }
                     }
 
                     StyledText {
@@ -222,12 +266,15 @@ Item {
                     DigitStepper {
                         id: editorMinuteStepper
                         unit: I18n.trFor("dmsClock", "Minute")
-                        value: root.editorMinute
-                        controlled: true
-                        previousStepper: editorHourStepper
-                        onStepped: delta => { root.editorMinute = (root.editorMinute + delta + 60) % 60; }
-                        onCommitted: val => { root.editorMinute = val; }
-                        onAccepted: root.saveEditor()
+                        externalMode: true
+                        externalText: root._inputView.minuteText
+                        externalInvalid: root._inputView.showMinuteError
+                        onStepped: delta => root._applyTimeInput(TimeInputMod.stepAlarmField(root._timeInput, "minute", delta), false)
+                        onKeyTriggered: key => root._handleAlarmStepperKey(key)
+                        onFieldFocused: {
+                            if (root._timeInput.focusedField !== "minute")
+                                root._applyTimeInput(TimeInputMod.focusAlarmField(root._timeInput, "minute"), false);
+                        }
                     }
 
                     Column {
@@ -241,16 +288,24 @@ Item {
                             text: I18n.trFor("dmsClock", "AM")
                             variant: !root.editorIsPm ? "tonal" : "text"
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: { root.editorHour = root.editorHour % 12; }
+                            onClicked: root._applyTimeInput(TimeInputMod.setAlarmInputPm(root._timeInput, false), false)
                         }
 
                         DButton {
                             text: I18n.trFor("dmsClock", "PM")
                             variant: root.editorIsPm ? "tonal" : "text"
                             buttonHeight: Theme.buttonHeightXS
-                            onClicked: { root.editorHour = (root.editorHour % 12) + 12; }
+                            onClicked: root._applyTimeInput(TimeInputMod.setAlarmInputPm(root._timeInput, true), false)
                         }
                     }
+                }
+
+                StyledText {
+                    visible: root._inputView.errorMessage !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: I18n.trFor("dmsClock", root._inputView.errorMessage)
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.error
                 }
 
                 // Compact circular weekday repeat toggles
@@ -302,6 +357,7 @@ Item {
                         text: I18n.trFor("dmsClock", "Save")
                         iconName: "check"
                         variant: "filled"
+                        enabled: root._inputView.valid
                         onClicked: root.saveEditor()
                     }
                 }
@@ -625,8 +681,7 @@ Item {
         is24Hour: root.use24Hour
         title: root.editingAlarmId ? I18n.trFor("dmsClock", "Edit alarm time") : I18n.trFor("dmsClock", "Set alarm time")
         onAccepted: (hour, minute) => {
-            root.editorHour = hour;
-            root.editorMinute = minute;
+            root._applyTimeInput(TimeInputMod.createAlarmInputState(hour, minute, root.use24Hour), false);
         }
     }
 }

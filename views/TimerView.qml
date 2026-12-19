@@ -21,6 +21,7 @@ Item {
     property bool addingTimer: false
     readonly property bool showCreator: timers.length === 0 || addingTimer
     readonly property int customTotalMs: (hours.value * 3600 + minutes.value * 60 + seconds.value) * 1000
+    readonly property bool hasInvalidInput: hours.invalid || minutes.invalid || seconds.invalid
 
     property bool managingPresets: false
     property bool presetEditorOpen: false
@@ -35,6 +36,9 @@ Item {
         presetEditorOpen = false;
         editingPresetId = "";
         customLabelField.text = "";
+        hours.resetError();
+        minutes.resetError();
+        seconds.resetError();
     }
 
     function handleKeyEvent(event) {
@@ -86,7 +90,7 @@ Item {
     }
 
     function startCustomTimer() {
-        if (!daemon || customTotalMs <= 0)
+        if (!daemon || customTotalMs <= 0 || hasInvalidInput)
             return;
         daemon.startTimer(customTotalMs, customLabelField.text);
         closeCreator();
@@ -164,6 +168,14 @@ Item {
                     DigitStepper { id: seconds; unit: I18n.trFor("dmsClock", "Seconds"); previousStepper: minutes; onAccepted: root.startCustomTimer() }
                 }
 
+                StyledText {
+                    visible: !root.managingPresets && root.hasInvalidInput
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: I18n.trFor("dmsClock", "Minutes and seconds must be 00–59")
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.error
+                }
+
                 Row {
                     visible: !root.managingPresets
                     width: Math.min(360, parent.width)
@@ -183,7 +195,7 @@ Item {
                         text: I18n.trFor("dmsClock", "Start")
                         iconName: "play_arrow"
                         variant: "filled"
-                        enabled: root.customTotalMs > 0
+                        enabled: root.customTotalMs > 0 && !root.hasInvalidInput
                         onClicked: root.startCustomTimer()
                     }
                 }

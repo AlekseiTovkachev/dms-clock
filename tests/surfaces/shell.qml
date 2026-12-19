@@ -85,6 +85,19 @@ ShellRoot {
         if (!item || !input.mouseClick(item, item.width / 2, item.height / 2, button, Qt.NoModifier, 1))
             throw Error("Click failed " + item)
     }
+    function typeKeys(seq) {
+        const keyMap = {
+            "0": Qt.Key_0, "1": Qt.Key_1, "2": Qt.Key_2, "3": Qt.Key_3, "4": Qt.Key_4,
+            "5": Qt.Key_5, "6": Qt.Key_6, "7": Qt.Key_7, "8": Qt.Key_8, "9": Qt.Key_9,
+            ":": Qt.Key_Colon, "Right": Qt.Key_Right, "Left": Qt.Key_Left,
+            "Backspace": Qt.Key_Backspace, "Enter": Qt.Key_Return
+        }
+        for (const token of seq) {
+            const k = keyMap[token]
+            if (k === undefined) throw Error("Unknown key token " + token)
+            input.keyClick(k, Qt.NoModifier, 1)
+        }
+    }
     function check(condition, message) {
         if (!condition) throw Error(message)
     }
@@ -415,11 +428,117 @@ ShellRoot {
                     daemon.deleteAlarm(daemon.alarms[0].id)
                     daemon.deleteAlarm(daemon.alarms[0].id)
                     break
-                case 52:
+                case 52: {
                     check(daemon.alarms.length === 0 && findButton(tab, "Add alarm"), "Alarm empty state did not return")
                     checkBottomGap()
+                    // #32 regression matrix: Timer colon, Right Arrow, continuous digits, invalid rejection, Backspace
+                    daemon.setActiveSubTab("timer")
+                    break
+                }
+                case 53: {
+                    const timerView = findItem(tab, item => item.customTotalMs !== undefined)
+                    check(timerView, "Timer view missing for #32 checks")
+                    const hoursStepper = findItem(timerView, item => item.unit === "Hours")
+                    const minutesStepper = findItem(timerView, item => item.unit === "Minutes")
+                    const secondsStepper = findItem(timerView, item => item.unit === "Seconds")
+                    check(hoursStepper && minutesStepper && secondsStepper, "Timer steppers missing")
+
+                    const timerCases = [
+                        { keys: ["0","0",":","0","1",":","3","0"], expectedMs: 90000, label: "00:01:30" },
+                        { keys: ["0","0","Right","0","1","Right","3","0"], expectedMs: 90000, label: "00 Right 01 Right 30" },
+                        { keys: ["0","0",":","1","0",":","0","0"], expectedMs: 600000, label: "00:10:00" },
+                        { keys: ["0","0",":","4","5",":","0","0"], expectedMs: 2700000, label: "00:45:00" },
+                        { keys: ["0","0",":","0","0",":","1","5"], expectedMs: 15000, label: "00:00:15" },
+                        { keys: ["0","0","0","1","3","0"], expectedMs: 90000, label: "000130" }
+                    ]
+                    for (const tc of timerCases) {
+                        hoursStepper.value = 0; minutesStepper.value = 5; secondsStepper.value = 0
+                        hoursStepper.focusInput(false)
+                        typeKeys(tc.keys)
+                        click(findButton(timerView, "Start"))
+                        check(daemon.timers.length === 1 && daemon.timers[0].durationMs === tc.expectedMs,
+                            "Timer " + tc.label + " got " + (daemon.timers[0]?.durationMs ?? -1) + " expected " + tc.expectedMs)
+                        daemon.deleteTimer(daemon.timers[0].id)
+                    }
+
+                    // Invalid timer seconds (00:01:68) blocks Start and recovers with Backspace
+                    hoursStepper.value = 0; minutesStepper.value = 5; secondsStepper.value = 0
+                    hoursStepper.focusInput(false)
+                    typeKeys(["0","0",":","0","1",":","6","8","Enter"])
+                    check(timerView.hasInvalidInput && daemon.timers.length === 0, "Invalid timer 00:01:68 should be rejected")
+                    typeKeys(["Backspace","Backspace","3","0","Enter"])
+                    check(!timerView.hasInvalidInput && daemon.timers.length === 1 && daemon.timers[0].durationMs === 90000,
+                        "Backspace timer recovery failed: " + (daemon.timers[0]?.durationMs ?? -1))
+                    daemon.deleteTimer(daemon.timers[0].id)
+
+                    daemon.setActiveSubTab("alarm")
+                    break
+                }
+                case 54: {
+                    const alarmView = findItem(tab, item => item.editorHour !== undefined)
+                    check(alarmView, "Alarm view missing for #32 checks")
+
+                    const runAlarmCase = (opts) => {
+                        daemon.pluginData = { timeFormatOverride: opts.use24 ? "24h" : "12h" }
+                        alarmView.openNewAlarmEditor()
+                        alarmView.editorHour = opts.initHour
+                        alarmView.editorMinute = 0
+                        const hourStepper = findItem(alarmView, item => item.unit === "Hour")
+                        check(hourStepper, "Alarm Hour stepper missing")
+                        hourStepper.focusInput(false)
+                        typeKeys(opts.keys)
+                        if (opts.viaSave) {
+                            const saveBtn = findButton(alarmView, "Save")
+                            if (saveBtn) click(saveBtn)
+                        } else {
+                            typeKeys(["Enter"])
+                        }
+                    }
+
+                    // 24-hour alarm HMM, HHMM, colons, Backspace
+                    const cases24 = [
+                        { keys: ["2","4","5"], h: 2, m: 45, viaSave: true, name: "24h 245 Save" },
+                        { keys: ["1","3","0"], h: 1, m: 30, viaSave: false, name: "24h 130 Enter" },
+                        { keys: ["2","3","0"], h: 2, m: 30, viaSave: false, name: "24h 230 Enter" },
+                        { keys: ["1","4","5"], h: 1, m: 45, viaSave: false, name: "24h 145 Enter" },
+                        { keys: ["7","3","0"], h: 7, m: 30, viaSave: false, name: "24h 730 Enter" },
+                        { keys: ["0","7","3","0"], h: 7, m: 30, viaSave: false, name: "24h 0730 Enter" },
+                        { keys: ["0","7",":","3","0"], h: 7, m: 30, viaSave: false, name: "24h 07:30 Enter" },
+                        { keys: ["2","4","5","Backspace","0"], h: 2, m: 40, viaSave: false, name: "24h 245 Backspace 0" }
+                    ]
+                    for (const ac of cases24) {
+                        runAlarmCase({ use24: true, initHour: 15, keys: ac.keys, viaSave: ac.viaSave })
+                        check(daemon.alarms.length === 1 && daemon.alarms[0].hour === ac.h && daemon.alarms[0].minute === ac.m,
+                            ac.name + " saved " + daemon.alarms[0]?.hour + ":" + daemon.alarms[0]?.minute)
+                        daemon.deleteAlarm(daemon.alarms[0].id)
+                    }
+
+                    // 12-hour alarm HMM preserving AM and PM
+                    const cases12 = [
+                        { initHour: 8, keys: ["1","3","0"], h: 1, m: 30, name: "12h AM 130" },
+                        { initHour: 8, keys: ["1","4","5"], h: 1, m: 45, name: "12h AM 145" },
+                        { initHour: 15, keys: ["1","3","0"], h: 13, m: 30, name: "12h PM 130" }
+                    ]
+                    for (const ac of cases12) {
+                        runAlarmCase({ use24: false, initHour: ac.initHour, keys: ac.keys, viaSave: false })
+                        check(daemon.alarms.length === 1 && daemon.alarms[0].hour === ac.h && daemon.alarms[0].minute === ac.m,
+                            ac.name + " saved " + daemon.alarms[0]?.hour + ":" + daemon.alarms[0]?.minute)
+                        daemon.deleteAlarm(daemon.alarms[0].id)
+                    }
+
+                    // Invalid alarm minutes (07:68) blocks Save/Enter and recovers via Backspace
+                    runAlarmCase({ use24: true, initHour: 15, keys: ["0","7",":","6","8"], viaSave: false })
+                    check(daemon.alarms.length === 0 && !alarmView._inputView.valid && alarmView._inputView.showMinuteError,
+                        "Invalid alarm 07:68 should be rejected without saving")
+                    typeKeys(["Backspace","Backspace","3","0","Enter"])
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].hour === 7 && daemon.alarms[0].minute === 30,
+                        "Alarm Backspace recovery failed: " + daemon.alarms[0]?.hour + ":" + daemon.alarms[0]?.minute)
+                    daemon.deleteAlarm(daemon.alarms[0].id)
+                    daemon.pluginData = { timeFormatOverride: "system" }
+
                     console.log("SURFACES PASS")
                     Qt.quit()
+                }
                 }
             } catch (error) {
                 console.error("Step", step - 1, error)
