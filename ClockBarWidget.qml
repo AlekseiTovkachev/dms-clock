@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Common
 import qs.Services
+import qs.DCommon.Common as DC
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
 
@@ -30,16 +31,20 @@ PluginComponent {
     }
 
     component PillIcon: DIcon {
+        id: pillIcon
+        property real _pulseOpacity: 1
         name: root.pillIconName
         size: root.iconSize
         color: root.projection?.isRinging ? Theme.error : Theme.widgetIconColor
-        opacity: root.showingPausedItem ? 0.78 : 1
-        SequentialAnimation on opacity {
+        opacity: root.projection?.isRinging ? _pulseOpacity : (root.showingPausedItem ? 0.78 : 1)
+        SequentialAnimation on _pulseOpacity {
             running: root.surfaceLive && !!root.projection?.isRinging
+                     && !DC.Style.reduceMotion
+                     && DC.Style.currentAnimationSpeed !== DC.Style.AnimationSpeed.None
             loops: Animation.Infinite
             NumberAnimation { from: 1; to: 0.4; duration: 540 }
             NumberAnimation { from: 0.4; to: 1; duration: 540 }
-            onRunningChanged: if (!running) opacity = root.showingPausedItem ? 0.78 : 1
+            onRunningChanged: if (!running) pillIcon._pulseOpacity = 1
         }
     }
 

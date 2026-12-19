@@ -340,7 +340,7 @@ Item {
                     nowMs: root.nowMs
                     hoveredCityId: root.hoveredCityId
                     surfaceColor: heroCard.color
-                    onHoveredCityIdChanged: if (root.hoveredCityId !== hoveredCityId) root.hoveredCityId = hoveredCityId
+                    onCityHoverChanged: cityId => { if (root.hoveredCityId !== cityId) root.hoveredCityId = cityId; }
                 }
             }
         }

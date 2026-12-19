@@ -17,6 +17,8 @@ Item {
     property bool localHovered: false
     property color surfaceColor: Theme.surfaceContainerLow
 
+    signal cityHoverChanged(string cityId)
+
     readonly property int _solarBucket: Math.floor(nowMs / 300000)
     readonly property real padX: 8
     readonly property real padY: 8
@@ -297,8 +299,8 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.NoButton
-                    onEntered: if (pinItem.city) root.hoveredCityId = pinItem.city.id
-                    onExited: if (pinItem.city && root.hoveredCityId === pinItem.city.id) root.hoveredCityId = ""
+                    onEntered: if (pinItem.city) root.cityHoverChanged(pinItem.city.id)
+                    onExited: if (pinItem.city && root.hoveredCityId === pinItem.city.id) root.cityHoverChanged("")
                 }
             }
         }
