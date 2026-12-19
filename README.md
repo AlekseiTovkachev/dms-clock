@@ -6,12 +6,18 @@ Set alarms, compare time zones, run multiple timers, record stopwatch laps, and 
 
 <table>
   <tr>
-    <td width="55%" valign="middle">
+    <td width="50%" valign="middle">
       <a href="docs/screenshots/world-clock.png"><img src="docs/screenshots/world-clock.png" alt="World Clock showing the day and night map, Tokyo highlighted, and local times and weather for four cities"></a>
     </td>
-    <td width="45%" valign="middle">
+    <td width="50%" valign="middle">
+      <a href="docs/screenshots/launcher.png"><img src="docs/screenshots/launcher.png" alt="DMS launcher showing Clock overview with active Tea timer, running Pomodoro session, next Morning alarm, and shortcuts to Clock tabs"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
       <a href="docs/screenshots/timer.png"><img src="docs/screenshots/timer.png" alt="Timer set to five minutes with an optional label and five duration presets"></a>
-      <br>
+    </td>
+    <td width="50%" valign="middle">
       <a href="docs/screenshots/pomodoro.png"><img src="docs/screenshots/pomodoro.png" alt="Pomodoro showing a 25-minute work session with pause and skip controls"></a>
     </td>
   </tr>
