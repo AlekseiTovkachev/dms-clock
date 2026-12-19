@@ -33,7 +33,30 @@ Item {
         addingTimer = false;
         managingPresets = false;
         presetEditorOpen = false;
+        editingPresetId = "";
         customLabelField.text = "";
+    }
+
+    function handleKeyEvent(event) {
+        if (event.key !== Qt.Key_Escape)
+            return false;
+        if (root.presetEditorOpen) {
+            root.presetEditorOpen = false;
+            root.editingPresetId = "";
+            event.accepted = true;
+            return true;
+        }
+        if (root.managingPresets) {
+            root.managingPresets = false;
+            event.accepted = true;
+            return true;
+        }
+        if (root.addingTimer) {
+            root.closeCreator();
+            event.accepted = true;
+            return true;
+        }
+        return false;
     }
 
     function openAddPresetEditor() {
@@ -454,8 +477,8 @@ Item {
 
                             DActionButton {
                                 anchors.verticalCenter: parent.verticalCenter
-                                anchors.horizontalCenter: primary.left
-                                anchors.horizontalCenterOffset: -44
+                                anchors.right: primary.left
+                                anchors.rightMargin: Theme.spacingM
                                 iconName: "restart_alt"
                                 tooltipText: I18n.trFor("dmsClock", "Reset timer")
                                 buttonSize: 44
@@ -481,8 +504,9 @@ Item {
                             }
 
                             DButton {
-                                anchors.horizontalCenter: primary.right
-                                anchors.horizontalCenterOffset: 44
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: primary.right
+                                anchors.leftMargin: Theme.spacingS
                                 text: I18n.trFor("dmsClock", "+1 min")
                                 variant: "text"
                                 buttonHeight: 44

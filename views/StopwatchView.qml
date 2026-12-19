@@ -298,7 +298,7 @@ Item {
                         required property int index
                         readonly property var lap: root.laps[root.lapCount - index - 1]
                         width: ListView.view.width
-                        height: Math.min(Theme.buttonHeightM, ListView.view.height / Math.min(6, Math.max(1, root.lapCount)))
+                        height: Math.max(Theme.buttonHeightS, Math.min(Theme.buttonHeightM, ListView.view.height / Math.min(6, Math.max(1, root.lapCount))))
 
                         StyledText {
                             width: parent.width * 0.24

@@ -70,6 +70,7 @@ Item {
         editorWeekdays = [];
         editorLabelField.text = "";
         editorOpen = true;
+        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(); });
     }
 
     function openEditAlarmEditor(alarm) {
@@ -81,6 +82,7 @@ Item {
         editorWeekdays = Array.isArray(alarm.weekdays) ? alarm.weekdays.slice() : [];
         editorLabelField.text = alarm.label || "";
         editorOpen = true;
+        Qt.callLater(() => { if (root.editorOpen) editorHourStepper.focusInput(); });
     }
 
     function closeEditor() {
@@ -196,6 +198,7 @@ Item {
                     spacing: Theme.spacingXS
 
                     DigitStepper {
+                        id: editorHourStepper
                         unit: I18n.trFor("dmsClock", "Hour")
                         value: root.editorDisplayHour
                         minimum: root.use24Hour ? 0 : 1
@@ -515,6 +518,7 @@ Item {
                                 }
 
                                 StyledText {
+                                    id: alarmTimePeriod
                                     visible: !root.use24Hour && alarmRow.formattedTime.period !== ""
                                     anchors.baseline: alarmTimeDigits.baseline
                                     leftPadding: 3
@@ -529,7 +533,7 @@ Item {
                                     visible: !!alarmRow.alarm?.label
                                     anchors.baseline: alarmTimeDigits.baseline
                                     leftPadding: Theme.spacingS
-                                    width: Math.min(implicitWidth, Math.max(60, parent.width - alarmTimeDigits.implicitWidth - 40))
+                                    width: Math.max(0, Math.min(implicitWidth, parent.width - alarmTimeDigits.implicitWidth - (alarmTimePeriod.visible ? alarmTimePeriod.implicitWidth : 0)))
                                     text: alarmRow.alarm?.label ?? ""
                                     textFormat: Text.PlainText
                                     font.pixelSize: Theme.fontSizeMedium

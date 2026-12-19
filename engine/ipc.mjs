@@ -161,8 +161,9 @@ export function executeIpcCommand(engine, command, args, nowMs, use24Hour) {
             return ok(action, `OK: timer started (${formatTimerDuration(parsed.durationMs)}${label ? " - " + label : ""})`);
         }
         case "timerPauseAll": {
-            const count = engine.getSnapshot(nowMs).state.timers.filter((t) => t.status === "running").length;
+            const pausedBefore = new Set(engine.getSnapshot(nowMs).state.timers.filter((t) => t.status === "paused").map((t) => t.id));
             const action = engine.dispatch({ type: "pauseAllTimers" }, nowMs);
+            const count = action.snapshot.state.timers.filter((t) => t.status === "paused" && !pausedBefore.has(t.id)).length;
             return ok(action, count === 0 ? "OK: no running timers to pause" : `OK: paused ${count} ${count === 1 ? "timer" : "timers"}`);
         }
         case "stopwatchToggle": {
