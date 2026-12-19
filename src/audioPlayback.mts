@@ -3,29 +3,18 @@ import { getDefaultSoundPath, resolveTestSoundPath } from "./settings.mjs";
 
 export const AUDIO_LOOP_DELAY_MS = 250;
 
-export interface AudioRunnerHandle {
-  stop(): void;
-}
-
+export interface AudioRunnerHandle { stop(): void; }
 export interface AudioRunner {
   spawn(command: string[], onExit: (exitCode: number) => void): AudioRunnerHandle | null;
   schedule?(delayMs: number, fn: () => void): () => void;
 }
-
 export interface AudioPlaybackCallbacks {
   onStateChange?(state: { playing: boolean; sound: string }): void;
   onChimeFinished?(alertId: string): void;
   onFallbackToDefault?(requestedSound: string, fallbackSound: string): void;
   onPlaybackFailed?(sound: string): void;
 }
-
-export interface AudioPlaybackSync {
-  playing: boolean;
-  mode: RingMode;
-  sound: string;
-  alertId?: string;
-}
-
+export interface AudioPlaybackSync { playing: boolean; mode: RingMode; sound: string; alertId?: string; }
 export interface AudioPlaybackController {
   sync(effect: AudioPlaybackSync): void;
   playPreview(target: string | null | undefined, settings?: ClockSettings | null): string;
@@ -35,146 +24,72 @@ export interface AudioPlaybackController {
 }
 
 export function createAudioPlayback(
-  runner: AudioRunner,
-  callbacks?: AudioPlaybackCallbacks,
-  options?: { defaultSoundPath?: string; loopDelayMs?: number },
+  runner: AudioRunner, callbacks?: AudioPlaybackCallbacks, options?: { defaultSoundPath?: string; loopDelayMs?: number },
 ): AudioPlaybackController {
   const defaultSound = options?.defaultSoundPath || getDefaultSoundPath("alarm");
   const loopDelayMs = options?.loopDelayMs ?? AUDIO_LOOP_DELAY_MS;
+  let playing = false, mode: RingMode = "silent", sound = "", alertId = "";
+  let usingFallbackPlayer = false, usingFallbackSound = false, gen = 0;
+  let activeHandle: AudioRunnerHandle | null = null, cancelLoopTimer: (() => void) | null = null;
 
-  let playing = false;
-  let mode: RingMode = "silent";
-  let sound = "";
-  let alertId = "";
-  let usingFallbackPlayer = false;
-  let usingFallbackSound = false;
-  let gen = 0;
-  let activeHandle: AudioRunnerHandle | null = null;
-  let cancelLoopTimer: (() => void) | null = null;
-
-  const clearTimer = (): void => {
-    if (cancelLoopTimer) {
-      const cancel = cancelLoopTimer;
-      cancelLoopTimer = null;
-      cancel();
-    }
-  };
-
-  const stopActiveHandle = (): void => {
-    if (activeHandle) {
-      const handle = activeHandle;
-      activeHandle = null;
-      handle.stop();
-    }
-  };
-
-  const setIdle = (): void => {
+  const clearTimer = () => { const c = cancelLoopTimer; cancelLoopTimer = null; c?.(); };
+  const stopActiveHandle = () => { const h = activeHandle; activeHandle = null; h?.stop(); };
+  const setIdle = () => {
     const wasPlaying = playing || sound !== "";
-    playing = false;
-    mode = "silent";
-    sound = "";
-    alertId = "";
-    usingFallbackPlayer = false;
-    usingFallbackSound = false;
+    playing = false; mode = "silent"; sound = ""; alertId = ""; usingFallbackPlayer = false; usingFallbackSound = false;
     if (wasPlaying) callbacks?.onStateChange?.({ playing: false, sound: "" });
   };
-
-  const fail = (): void => {
-    const failedMode = mode;
-    const failedAlertId = alertId;
-    const failedSound = sound;
+  const fail = () => {
+    const failedMode = mode, failedAlertId = alertId, failedSound = sound;
     setIdle();
     callbacks?.onPlaybackFailed?.(failedSound);
     if (failedMode === "chime" && failedAlertId) callbacks?.onChimeFinished?.(failedAlertId);
   };
 
-  const launch = (): void => {
+  const launch = () => {
     if (!playing || !sound) return;
     stopActiveHandle();
-    const player = usingFallbackPlayer ? "paplay" : "pw-play";
-    const targetSound = usingFallbackSound ? defaultSound : sound;
     const launchGen = ++gen;
-    const handle = runner.spawn([player, targetSound], (exitCode) => {
+    const handle = runner.spawn([usingFallbackPlayer ? "paplay" : "pw-play", usingFallbackSound ? defaultSound : sound], (exitCode) => {
       if (launchGen !== gen || !playing) return;
       activeHandle = null;
-
       if (exitCode !== 0) {
-        if (!usingFallbackPlayer) {
-          usingFallbackPlayer = true;
-          launch();
-          return;
-        }
+        if (!usingFallbackPlayer) { usingFallbackPlayer = true; launch(); return; }
         if (!usingFallbackSound && sound !== defaultSound) {
-          usingFallbackPlayer = false;
-          usingFallbackSound = true;
+          usingFallbackPlayer = false; usingFallbackSound = true;
           callbacks?.onFallbackToDefault?.(sound, defaultSound);
-          launch();
-          return;
+          launch(); return;
         }
-        fail();
-        return;
+        fail(); return;
       }
-
       if (mode === "loop") {
         clearTimer();
         const loopGen = gen;
-        if (runner.schedule) {
-          cancelLoopTimer = runner.schedule(loopDelayMs, () => {
-            cancelLoopTimer = null;
-            if (loopGen === gen && playing && mode === "loop") launch();
-          });
-        } else {
-          launch();
-        }
+        if (runner.schedule) cancelLoopTimer = runner.schedule(loopDelayMs, () => { cancelLoopTimer = null; if (loopGen === gen && playing && mode === "loop") launch(); });
+        else launch();
       } else if (mode === "chime") {
         const finishedAlertId = alertId;
         setIdle();
         if (finishedAlertId) callbacks?.onChimeFinished?.(finishedAlertId);
       }
     });
-
-    if (!handle) {
-      fail();
-      return;
-    }
+    if (!handle) { fail(); return; }
     activeHandle = handle;
   };
 
-  const stop = (): void => {
-    gen += 1;
-    clearTimer();
-    stopActiveHandle();
-    setIdle();
-  };
-
-  const sync = (effect: AudioPlaybackSync): void => {
-    if (!effect.playing || effect.mode === "silent" || !effect.sound) {
-      stop();
-      return;
-    }
-    clearTimer();
-    stopActiveHandle();
-    playing = true;
-    mode = effect.mode;
-    sound = effect.sound;
-    alertId = effect.alertId || "";
-    usingFallbackPlayer = false;
-    usingFallbackSound = false;
+  const stop = () => { gen += 1; clearTimer(); stopActiveHandle(); setIdle(); };
+  const sync = (effect: AudioPlaybackSync) => {
+    if (!effect.playing || effect.mode === "silent" || !effect.sound) { stop(); return; }
+    clearTimer(); stopActiveHandle();
+    playing = true; mode = effect.mode; sound = effect.sound; alertId = effect.alertId || "";
+    usingFallbackPlayer = false; usingFallbackSound = false;
     callbacks?.onStateChange?.({ playing: true, sound });
     launch();
   };
-
   const playPreview = (target: string | null | undefined, settings?: ClockSettings | null): string => {
     const resolved = resolveTestSoundPath(target || "alarm", settings);
     sync({ playing: true, mode: "chime", sound: resolved });
     return resolved;
   };
-
-  return {
-    sync,
-    playPreview,
-    stop,
-    isPlaying: () => playing,
-    currentSound: () => sound,
-  };
+  return { sync, playPreview, stop, isPlaying: () => playing, currentSound: () => sound };
 }

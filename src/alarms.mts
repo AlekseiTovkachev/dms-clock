@@ -3,6 +3,7 @@ import type { AlarmItem, AlarmNextRingPreview, AlarmTimeDisplay, UpcomingAlarmIn
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const identity = (text: string): string => text;
 const MS_PER_DAY = 86_400_000;
+const NO_CHANGE = { changed: false, shouldDismissAlert: false } as const;
 
 const pad2 = (n: number): string => String(Math.floor(Math.abs(n))).padStart(2, "0");
 const localDayNumber = (d: Date): number => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / MS_PER_DAY);
@@ -14,19 +15,15 @@ export function formatLocalDateKey(ms: number): string {
 }
 
 export function parseLocalDateKey(dateKey: string): { year: number; month: number; day: number } | null {
-  if (typeof dateKey !== "string") return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  const m = typeof dateKey === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim()) : null;
   if (!m) return null;
-  const year = parseInt(m[1]!, 10);
-  const month = parseInt(m[2]!, 10);
-  const day = parseInt(m[3]!, 10);
+  const year = parseInt(m[1]!, 10), month = parseInt(m[2]!, 10), day = parseInt(m[3]!, 10);
   return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? { year, month: month - 1, day } : null;
 }
 
 export function isValidAlarmTime(hour: unknown, minute: unknown): boolean {
   if (typeof hour !== "number" || !isFinite(hour) || typeof minute !== "number" || !isFinite(minute)) return false;
-  const h = Math.floor(hour);
-  const m = Math.floor(minute);
+  const h = Math.floor(hour), m = Math.floor(minute);
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
 }
 
@@ -45,8 +42,9 @@ export function normalizeWeekdays(raw: unknown): number[] {
 export function computeInitialDateKeyWatermark(hour: number, minute: number, nowMs: number): string {
   const now = new Date(nowMs);
   const todayTarget = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0).getTime();
-  if (todayTarget <= nowMs) return formatLocalDateKey(nowMs);
-  return formatLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).getTime());
+  return todayTarget <= nowMs
+    ? formatLocalDateKey(nowMs)
+    : formatLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).getTime());
 }
 
 export function formatAlarmTime(hour: number, minute: number, use24Hour: boolean): AlarmTimeDisplay {
@@ -56,8 +54,7 @@ export function formatAlarmTime(hour: number, minute: number, use24Hour: boolean
     const digits = `${pad2(h)}:${mm}`;
     return { timeDigits: digits, period: "", displayTime: digits };
   }
-  const period = h >= 12 ? "PM" : "AM";
-  const digits = `${h % 12 || 12}:${mm}`;
+  const period = h >= 12 ? "PM" : "AM", digits = `${h % 12 || 12}:${mm}`;
   return { timeDigits: digits, period, displayTime: `${digits} ${period}` };
 }
 
@@ -91,9 +88,7 @@ export function computeNextAlarmRingMs(alarm: AlarmItem, nowMs: number): number 
 function formatRelativeDuration(diffMs: number, tr: typeof identity): string {
   if (diffMs < 60_000) return tr("In less than 1m");
   const totalMin = Math.floor(diffMs / 60_000);
-  const d = Math.floor(totalMin / 1440);
-  const h = Math.floor((totalMin % 1440) / 60);
-  const m = totalMin % 60;
+  const d = Math.floor(totalMin / 1440), h = Math.floor((totalMin % 1440) / 60), m = totalMin % 60;
   const parts = [];
   if (d) parts.push(tr("%1d").replace("%1", String(d)));
   if (h) parts.push(tr("%1h").replace("%1", String(h)));
@@ -104,8 +99,7 @@ function formatRelativeDuration(diffMs: number, tr: typeof identity): string {
 export function formatNextRingPreview(alarm: AlarmItem, nowMs: number, use24Hour: boolean, tr = identity): AlarmNextRingPreview | null {
   const nextRingMs = computeNextAlarmRingMs(alarm, nowMs);
   if (nextRingMs === null) return null;
-  const snoozed = isSnoozed(alarm);
-  const target = new Date(nextRingMs);
+  const snoozed = isSnoozed(alarm), target = new Date(nextRingMs);
   const timeStr = formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime;
   const relativeLabel = formatRelativeDuration(nextRingMs - nowMs, tr);
   const dayDiff = localDayNumber(target) - localDayNumber(new Date(nowMs));
@@ -119,9 +113,7 @@ export function getNextUpcomingAlarm(alarms: AlarmItem[], nowMs: number): Upcomi
   let best: UpcomingAlarmInfo | null = null;
   for (const alarm of alarms) {
     const nextRingMs = computeNextAlarmRingMs(alarm, nowMs);
-    if (nextRingMs !== null && (!best || nextRingMs < best.nextRingMs)) {
-      best = { alarm, nextRingMs, isSnoozed: isSnoozed(alarm) };
-    }
+    if (nextRingMs !== null && (!best || nextRingMs < best.nextRingMs)) best = { alarm, nextRingMs, isSnoozed: isSnoozed(alarm) };
   }
   return best;
 }
@@ -134,17 +126,10 @@ export function addAlarmItem(
   nowMs: number,
 ): AlarmItem | null {
   if (!isValidAlarmTime(params.hour, params.minute)) return null;
-  const hour = Math.floor(params.hour);
-  const minute = Math.floor(params.minute);
-  const enabled = params.enabled !== false;
+  const hour = Math.floor(params.hour), minute = Math.floor(params.minute), enabled = params.enabled !== false;
   const item: AlarmItem = {
-    id: params.id,
-    label: typeof params.label === "string" ? params.label.trim() : "",
-    hour,
-    minute,
-    weekdays: normalizeWeekdays(params.weekdays),
-    enabled,
-    snoozeUntilMs: null,
+    id: params.id, label: typeof params.label === "string" ? params.label.trim() : "",
+    hour, minute, weekdays: normalizeWeekdays(params.weekdays), enabled, snoozeUntilMs: null,
     lastTriggeredDateKey: enabled ? computeInitialDateKeyWatermark(hour, minute, nowMs) : null,
   };
   alarms.push(item);
@@ -157,30 +142,19 @@ export function updateAlarmItem(
   nowMs: number,
 ): { changed: boolean; shouldDismissAlert: boolean } {
   const alarm = alarms.find((a) => a.id === params.id);
-  if (!alarm) return { changed: false, shouldDismissAlert: false };
+  const rawHour = params.hour ?? alarm?.hour, rawMin = params.minute ?? alarm?.minute;
+  if (!alarm || !isValidAlarmTime(rawHour, rawMin)) return NO_CHANGE;
 
-  const rawHour = params.hour ?? alarm.hour;
-  const rawMin = params.minute ?? alarm.minute;
-  if (!isValidAlarmTime(rawHour, rawMin)) return { changed: false, shouldDismissAlert: false };
-
-  const hour = Math.floor(rawHour);
-  const minute = Math.floor(rawMin);
+  const hour = Math.floor(rawHour as number), minute = Math.floor(rawMin as number);
   const weekdays = params.weekdays !== undefined ? normalizeWeekdays(params.weekdays) : alarm.weekdays;
   const label = params.label !== undefined ? (typeof params.label === "string" ? params.label.trim() : "") : alarm.label;
   const enabled = params.enabled !== undefined ? params.enabled === true : alarm.enabled;
-
   const timeChanged = hour !== alarm.hour || minute !== alarm.minute;
   const weekdaysChanged = weekdays.join(",") !== alarm.weekdays.join(",");
   const enabledChanged = enabled !== alarm.enabled;
-  if (!timeChanged && !weekdaysChanged && !enabledChanged && label === alarm.label) {
-    return { changed: false, shouldDismissAlert: false };
-  }
+  if (!timeChanged && !weekdaysChanged && !enabledChanged && label === alarm.label) return NO_CHANGE;
 
-  alarm.hour = hour;
-  alarm.minute = minute;
-  alarm.weekdays = weekdays;
-  alarm.label = label;
-  alarm.enabled = enabled;
+  Object.assign(alarm, { hour, minute, weekdays, label, enabled });
   if (timeChanged || weekdaysChanged || enabledChanged) {
     alarm.snoozeUntilMs = null;
     if (enabled) alarm.lastTriggeredDateKey = computeInitialDateKeyWatermark(hour, minute, nowMs);
@@ -189,20 +163,14 @@ export function updateAlarmItem(
 }
 
 export function toggleAlarmItem(
-  alarms: AlarmItem[],
-  id: string,
-  nowMs: number,
-  explicitEnabled?: boolean,
+  alarms: AlarmItem[], id: string, nowMs: number, explicitEnabled?: boolean,
 ): { changed: boolean; shouldDismissAlert: boolean } {
   const alarm = alarms.find((a) => a.id === id);
-  if (!alarm) return { changed: false, shouldDismissAlert: false };
+  if (!alarm) return NO_CHANGE;
   const nextEnabled = explicitEnabled !== undefined ? explicitEnabled === true : !alarm.enabled;
   if (nextEnabled === alarm.enabled) {
-    if (!nextEnabled && alarm.snoozeUntilMs !== null) {
-      alarm.snoozeUntilMs = null;
-      return { changed: true, shouldDismissAlert: true };
-    }
-    return { changed: false, shouldDismissAlert: false };
+    if (!nextEnabled && alarm.snoozeUntilMs !== null) { alarm.snoozeUntilMs = null; return { changed: true, shouldDismissAlert: true }; }
+    return NO_CHANGE;
   }
   alarm.enabled = nextEnabled;
   alarm.snoozeUntilMs = null;
@@ -231,21 +199,11 @@ export function cancelAlarmSnoozeItem(alarms: AlarmItem[], id: string): boolean 
   return true;
 }
 
-export interface DueAlarmEvent {
-  alarm: AlarmItem;
-  dueMs: number;
-  fromSnooze: boolean;
-}
-
-export interface EvaluatedAlarmsResult {
-  mutated: boolean;
-  ringing: DueAlarmEvent[];
-  missed: DueAlarmEvent[];
-}
+export interface DueAlarmEvent { alarm: AlarmItem; dueMs: number; fromSnooze: boolean; }
+export interface EvaluatedAlarmsResult { mutated: boolean; ringing: DueAlarmEvent[]; missed: DueAlarmEvent[]; }
 
 function findDueRegularOccurrence(alarm: AlarmItem, nowMs: number, graceMs: number): { dueMs: number; dateKey: string } | null {
-  const now = new Date(nowMs);
-  const y = now.getFullYear(), mo = now.getMonth(), d = now.getDate();
+  const now = new Date(nowMs), y = now.getFullYear(), mo = now.getMonth(), d = now.getDate();
 
   if (alarm.weekdays.length === 0 && alarm.lastTriggeredDateKey !== null) {
     const parsed = parseLocalDateKey(alarm.lastTriggeredDateKey);
@@ -255,36 +213,24 @@ function findDueRegularOccurrence(alarm: AlarmItem, nowMs: number, graceMs: numb
     }
   }
 
-  if (alarm.lastTriggeredDateKey !== null) {
-    for (let offset = 0; offset >= -7; offset--) {
-      const c = new Date(y, mo, d + offset, alarm.hour, alarm.minute, 0, 0);
-      const ms = c.getTime();
-      if (ms > nowMs) continue;
-      const key = formatLocalDateKey(ms);
-      if (key <= alarm.lastTriggeredDateKey) break;
-      if (alarm.weekdays.length > 0 && !alarm.weekdays.includes(c.getDay())) continue;
-      return { dueMs: ms, dateKey: key };
-    }
-    return null;
-  }
-
-  for (const offset of [0, -1]) {
+  const maxBack = alarm.lastTriggeredDateKey !== null ? 7 : 1;
+  for (let offset = 0; offset >= -maxBack; offset--) {
     const c = new Date(y, mo, d + offset, alarm.hour, alarm.minute, 0, 0);
     const ms = c.getTime();
     if (ms > nowMs) continue;
-    if (offset === -1 && nowMs - ms > graceMs) continue;
+    const key = formatLocalDateKey(ms);
+    if (alarm.lastTriggeredDateKey !== null) {
+      if (key <= alarm.lastTriggeredDateKey) break;
+    } else if (offset === -1 && nowMs - ms > graceMs) continue;
     if (alarm.weekdays.length > 0 && !alarm.weekdays.includes(c.getDay())) continue;
-    return { dueMs: ms, dateKey: formatLocalDateKey(ms) };
+    return { dueMs: ms, dateKey: key };
   }
   return null;
 }
 
 export function evaluateDueAlarms(alarms: AlarmItem[], nowMs: number, graceMinutes: number): EvaluatedAlarmsResult {
-  const graceMs = typeof graceMinutes === "number" && isFinite(graceMinutes) && graceMinutes > 0
-    ? Math.round(graceMinutes) * 60_000
-    : 5_000;
-  const ringing: DueAlarmEvent[] = [];
-  const missed: DueAlarmEvent[] = [];
+  const graceMs = typeof graceMinutes === "number" && isFinite(graceMinutes) && graceMinutes > 0 ? Math.round(graceMinutes) * 60_000 : 5_000;
+  const ringing: DueAlarmEvent[] = [], missed: DueAlarmEvent[] = [];
   let mutated = false;
 
   for (const alarm of alarms) {
@@ -305,7 +251,6 @@ export function evaluateDueAlarms(alarms: AlarmItem[], nowMs: number, graceMinut
     mutated = true;
     (nowMs - due.dueMs <= graceMs ? ringing : missed).push({ alarm, dueMs: due.dueMs, fromSnooze: false });
   }
-
   return { mutated, ringing, missed };
 }
 

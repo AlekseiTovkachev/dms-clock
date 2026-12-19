@@ -6,7 +6,9 @@
   "author": "Aleksei Tovkachev",
   "icon": "alarm",
   "type": "composite",
+  "trigger": "clock",
   "capabilities": [
+    "launcher",
     "daemon",
     "dash-tab",
     "dash-card",
@@ -14,6 +16,7 @@
     "ipc"
   ],
   "components": {
+    "launcher": "./ClockLauncher.qml",
     "daemon": "./ClockDaemon.qml",
     "dash": "./ClockDashTab.qml",
     "dashCard": "./ClockDashCard.qml",

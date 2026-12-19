@@ -1,7 +1,7 @@
 import { ALL_SUB_TABS, createDefaultSettings, resolveVisibleSubTab } from "./settings.mjs";
 import { isValidAlarmTime, normalizeWeekdays } from "./alarms.mjs";
 import { getPomodoroPhaseDurationMs } from "./pomodoro.mjs";
-import { isValidIanaTimezone } from "./worldClock.mjs";
+import { isValidIanaTimezone, savedLocation } from "./worldClock.mjs";
 export const STATE_SCHEMA_VERSION = 1;
 export const createDefaultTimerPresets = () => [
     { id: "preset-1m", label: "1 min", durationMs: 60000 },
@@ -13,22 +13,10 @@ export const createDefaultTimerPresets = () => [
 export function createDefaultState(settings) {
     const workMs = getPomodoroPhaseDurationMs("work", settings || createDefaultSettings());
     return {
-        schemaVersion: STATE_SCHEMA_VERSION,
-        activeSubTab: "alarm",
-        alarms: [],
-        worldClocks: [],
-        timerPresets: createDefaultTimerPresets(),
-        timers: [],
+        schemaVersion: STATE_SCHEMA_VERSION, activeSubTab: "alarm", alarms: [], worldClocks: [],
+        timerPresets: createDefaultTimerPresets(), timers: [],
         stopwatch: { running: false, startedAtMs: null, accumulatedMs: 0, laps: [] },
-        pomodoro: {
-            phase: "work",
-            status: "idle",
-            completedWorkSessions: 0,
-            durationMs: workMs,
-            remainingMs: workMs,
-            endAtMs: null,
-            priorDndState: null,
-        },
+        pomodoro: { phase: "work", status: "idle", completedWorkSessions: 0, durationMs: workMs, remainingMs: workMs, endAtMs: null, priorDndState: null },
         activeAlerts: [],
     };
 }
@@ -38,25 +26,21 @@ const nonNegNum = (v, fb) => (typeof v === "number" && isFinite(v) && v >= 0 ? v
 const posNum = (v, fb) => (typeof v === "number" && isFinite(v) && v > 0 ? v : fb);
 const strOr = (v, fb = "") => (typeof v === "string" ? v : fb);
 const enumOr = (v, allowed, fb) => typeof v === "string" && allowed.includes(v) ? v : fb;
+const hasId = (v) => isRecord(v) && typeof v["id"] === "string" && v["id"].length > 0;
 function sanitizeAlarms(raw) {
     if (!Array.isArray(raw))
         return [];
     const out = [];
     for (const item of raw) {
-        if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"])
+        if (!hasId(item))
             continue;
         const hour = typeof item["hour"] === "number" && isFinite(item["hour"]) ? Math.floor(item["hour"]) : 0;
         const minute = typeof item["minute"] === "number" && isFinite(item["minute"]) ? Math.floor(item["minute"]) : 0;
         if (!isValidAlarmTime(hour, minute))
             continue;
         out.push({
-            id: item["id"],
-            label: strOr(item["label"]),
-            hour,
-            minute,
-            weekdays: normalizeWeekdays(item["weekdays"]),
-            enabled: item["enabled"] === true,
-            snoozeUntilMs: nullableNum(item["snoozeUntilMs"]),
+            id: item.id, label: strOr(item["label"]), hour, minute, weekdays: normalizeWeekdays(item["weekdays"]),
+            enabled: item["enabled"] === true, snoozeUntilMs: nullableNum(item["snoozeUntilMs"]),
             lastTriggeredDateKey: typeof item["lastTriggeredDateKey"] === "string" ? item["lastTriggeredDateKey"] : null,
         });
     }
@@ -67,19 +51,9 @@ function sanitizeWorldClocks(raw) {
         return [];
     const out = [];
     for (const item of raw) {
-        if (!isRecord(item) ||
-            typeof item["id"] !== "string" || !item["id"] ||
-            typeof item["city"] !== "string" ||
-            typeof item["iana"] !== "string" || !isValidIanaTimezone(item["iana"]))
+        if (!hasId(item) || typeof item["city"] !== "string" || typeof item["iana"] !== "string" || !isValidIanaTimezone(item["iana"]))
             continue;
-        out.push({
-            id: item["id"],
-            city: item["city"],
-            country: strOr(item["country"]),
-            iana: item["iana"],
-            offsetMinutes: nullableNum(item["offsetMinutes"]),
-            abbr: strOr(item["abbr"]),
-        });
+        out.push(Object.assign(Object.assign({ id: item.id, city: item["city"], country: strOr(item["country"]), iana: item["iana"] }, savedLocation(item["lat"], item["lon"], item["standardOffsetMinutes"])), { offsetMinutes: nullableNum(item["offsetMinutes"]), abbr: strOr(item["abbr"]) }));
     }
     return out;
 }
@@ -88,12 +62,9 @@ function sanitizeTimerPresets(raw) {
         return createDefaultTimerPresets();
     const out = [];
     for (const item of raw) {
-        if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"])
-            continue;
-        const durationMs = posNum(item["durationMs"], 0);
-        if (durationMs <= 0)
-            continue;
-        out.push({ id: item["id"], label: strOr(item["label"]), durationMs: Math.round(durationMs) });
+        const durationMs = hasId(item) ? posNum(item["durationMs"], 0) : 0;
+        if (durationMs > 0)
+            out.push({ id: item.id, label: strOr(item["label"]), durationMs: Math.round(durationMs) });
     }
     return out;
 }
@@ -102,7 +73,7 @@ function sanitizeTimers(raw) {
         return [];
     const out = [];
     for (const item of raw) {
-        if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"])
+        if (!hasId(item))
             continue;
         const durationMs = Math.round(posNum(item["durationMs"], 0));
         if (durationMs <= 0)
@@ -110,13 +81,9 @@ function sanitizeTimers(raw) {
         const status = enumOr(item["status"], ["idle", "running", "paused", "ringing"], "idle");
         const endAtMs = nullableNum(item["endAtMs"]);
         out.push({
-            id: item["id"],
-            label: strOr(item["label"]),
-            durationMs,
-            remainingMs: nonNegNum(item["remainingMs"], durationMs),
+            id: item.id, label: strOr(item["label"]), durationMs, remainingMs: nonNegNum(item["remainingMs"], durationMs),
             status: status === "running" && endAtMs === null ? "paused" : status,
-            endAtMs: status === "running" ? endAtMs : null,
-            expiredAtMs: nullableNum(item["expiredAtMs"]),
+            endAtMs: status === "running" ? endAtMs : null, expiredAtMs: nullableNum(item["expiredAtMs"]),
         });
     }
     return out;
@@ -125,30 +92,21 @@ function sanitizeStopwatch(raw) {
     if (!isRecord(raw))
         return { running: false, startedAtMs: null, accumulatedMs: 0, laps: [] };
     const laps = [];
-    if (Array.isArray(raw["laps"])) {
-        for (const lap of raw["laps"]) {
-            if (!isRecord(lap))
-                continue;
-            const idx = Math.floor(posNum(lap["index"], laps.length + 1));
-            laps.push({
-                index: idx > 0 ? idx : laps.length + 1,
-                splitMs: nonNegNum(lap["splitMs"], 0),
-                totalMs: nonNegNum(lap["totalMs"], 0),
-            });
-        }
+    for (const lap of (Array.isArray(raw["laps"]) ? raw["laps"] : [])) {
+        if (!isRecord(lap))
+            continue;
+        const idx = Math.floor(posNum(lap["index"], laps.length + 1));
+        laps.push({ index: idx > 0 ? idx : laps.length + 1, splitMs: nonNegNum(lap["splitMs"], 0), totalMs: nonNegNum(lap["totalMs"], 0) });
     }
-    const startedAtMs = nullableNum(raw["startedAtMs"]);
-    const running = raw["running"] === true && startedAtMs !== null;
+    const startedAtMs = nullableNum(raw["startedAtMs"]), running = raw["running"] === true && startedAtMs !== null;
     return { running, startedAtMs: running ? startedAtMs : null, accumulatedMs: nonNegNum(raw["accumulatedMs"], 0), laps };
 }
 function sanitizePomodoro(raw, settings) {
     const workMs = getPomodoroPhaseDurationMs("work", settings);
-    if (!isRecord(raw)) {
+    if (!isRecord(raw))
         return { phase: "work", status: "idle", completedWorkSessions: 0, durationMs: workMs, remainingMs: workMs, endAtMs: null, priorDndState: null };
-    }
     const phase = enumOr(raw["phase"], ["work", "shortBreak", "longBreak"], "work");
-    const defaultMs = getPomodoroPhaseDurationMs(phase, settings);
-    const durationMs = Math.round(posNum(raw["durationMs"], defaultMs));
+    const durationMs = Math.round(posNum(raw["durationMs"], getPomodoroPhaseDurationMs(phase, settings)));
     const status = enumOr(raw["status"], ["idle", "running", "paused", "ringing"], "idle");
     const endAtMs = nullableNum(raw["endAtMs"]);
     return Object.assign(Object.assign({ phase, status: status === "running" && endAtMs === null ? "paused" : status, completedWorkSessions: Math.floor(nonNegNum(raw["completedWorkSessions"], 0)), durationMs, remainingMs: nonNegNum(raw["remainingMs"], durationMs), endAtMs: status === "running" ? endAtMs : null }, (raw["dndOverridden"] === true ? { dndOverridden: true } : {})), { priorDndState: typeof raw["priorDndState"] === "boolean" ? raw["priorDndState"] : null });
@@ -156,31 +114,15 @@ function sanitizePomodoro(raw, settings) {
 function sanitizeActiveAlerts(raw) {
     if (!Array.isArray(raw))
         return [];
-    const defaultAlerts = createDefaultSettings().alerts;
-    const out = [];
+    const defaultAlerts = createDefaultSettings().alerts, out = [];
     for (const item of raw) {
-        if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"] || typeof item["sourceId"] !== "string" || !item["sourceId"])
+        if (!hasId(item) || typeof item["sourceId"] !== "string" || !item["sourceId"])
             continue;
         const sourceType = item["sourceType"];
         if (sourceType !== "alarm" && sourceType !== "timer" && sourceType !== "pomodoro")
             continue;
         const ringMode = enumOr(item["ringMode"], ["loop", "chime", "silent"], "loop");
-        const alert = {
-            id: item["id"],
-            sourceType,
-            sourceId: item["sourceId"],
-            label: strOr(item["label"]),
-            startedAtMs: nonNegNum(item["startedAtMs"], 0),
-            autoStopAtMs: nullableNum(item["autoStopAtMs"]),
-            ringMode,
-            sound: strOr(item["sound"], defaultAlerts[sourceType].sound),
-            urgency: enumOr(item["urgency"], ["low", "normal", "critical"], "normal"),
-            bypassDnd: item["bypassDnd"] === true,
-            interactiveActions: item["interactiveActions"] !== false,
-        };
-        if (ringMode === "chime" && item["chimeCompleted"] === true)
-            alert.chimeCompleted = true;
-        out.push(alert);
+        out.push(Object.assign({ id: item.id, sourceType, sourceId: item["sourceId"], label: strOr(item["label"]), startedAtMs: nonNegNum(item["startedAtMs"], 0), autoStopAtMs: nullableNum(item["autoStopAtMs"]), ringMode, sound: strOr(item["sound"], defaultAlerts[sourceType].sound), urgency: enumOr(item["urgency"], ["low", "normal", "critical"], "normal"), bypassDnd: item["bypassDnd"] === true, interactiveActions: item["interactiveActions"] !== false }, (ringMode === "chime" && item["chimeCompleted"] === true ? { chimeCompleted: true } : {})));
     }
     return out;
 }
@@ -190,12 +132,9 @@ export function hydratePersistedState(raw, settings) {
     return {
         schemaVersion: STATE_SCHEMA_VERSION,
         activeSubTab: resolveVisibleSubTab(enumOr(raw["activeSubTab"], ALL_SUB_TABS, "alarm"), settings),
-        alarms: sanitizeAlarms(raw["alarms"]),
-        worldClocks: sanitizeWorldClocks(raw["worldClocks"]),
-        timerPresets: sanitizeTimerPresets(raw["timerPresets"]),
-        timers: sanitizeTimers(raw["timers"]),
-        stopwatch: sanitizeStopwatch(raw["stopwatch"]),
-        pomodoro: sanitizePomodoro(raw["pomodoro"], settings),
+        alarms: sanitizeAlarms(raw["alarms"]), worldClocks: sanitizeWorldClocks(raw["worldClocks"]),
+        timerPresets: sanitizeTimerPresets(raw["timerPresets"]), timers: sanitizeTimers(raw["timers"]),
+        stopwatch: sanitizeStopwatch(raw["stopwatch"]), pomodoro: sanitizePomodoro(raw["pomodoro"], settings),
         activeAlerts: sanitizeActiveAlerts(raw["activeAlerts"]),
     };
 }
