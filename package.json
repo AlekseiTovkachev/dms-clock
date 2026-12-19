@@ -1,6 +1,6 @@
 {
   "name": "dms-clock",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Android Clock-style time suite for Dux Modular Shell (DMS 2.x)",
   "type": "module",

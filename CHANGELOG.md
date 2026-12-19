@@ -1,16 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-19
 
-- Toggle **Prioritize Clock** to show Clock above Settings and other plugins in All mode or restore the previous order.
-- Search over 34,000 cities and 9,000 airport codes offline in the World Clock picker and launcher. Compare places with `time difference TLV JFK`. [#42](https://github.com/AlekseiTovkachev/dms-clock/issues/42)
-- Type `clock` in the launcher for quick controls, the next alarm, and shortcuts to visible Clock tabs.
-- Preview and set one-time alarms, check upcoming alarms, or use `alarm snooze` and `alarm dismiss` for individual ringing alarms.
-- Start, pause, and resume Stopwatch and Pomodoro from the DMS launcher.
-- Look up local times and cached weather or compare two cities from the DMS launcher.
-- Type `timer` or `clock timer` in the launcher to control individual countdowns and start saved presets.
-- Delete a paused timer or reset a paused stopwatch or Pomodoro directly from the DankBar popout.
-- Start named timers from the DMS launcher with `timer 20m Pizza` or the dedicated shortcut `clock 20m Pizza`.
+- Added the DMS launcher surface: start named timers (`timer 20m Pizza` or `clock 20m Pizza`), pause/resume/dismiss individual countdowns and start presets (`timer` / `clock timer`), control Stopwatch and Pomodoro, preview and create one-time alarms with confirmation toasts (`alarm 07:30`, `alarm 7:30 am`) plus `alarm snooze` / `alarm dismiss`, and open the `clock` overview with active work, next alarm, and visible-tab shortcuts. [#33](https://github.com/AlekseiTovkachev/dms-clock/issues/33) [#43](https://github.com/AlekseiTovkachev/dms-clock/issues/43)
+- Toggle **Prioritize Clock** in settings to rank Clock above Settings and other plugins in All mode and restore the previous order when turned off.
+- Search over 34,000 cities and 9,000 IATA airport codes offline in the World Clock picker and launcher, look up local times and cached weather, and compare places with `time difference TLV JFK`. [#42](https://github.com/AlekseiTovkachev/dms-clock/issues/42)
+- Delete a paused timer or reset a paused stopwatch or Pomodoro directly from the DankBar popout (and reset paused stopwatch/Pomodoro from the Overview card). [#41](https://github.com/AlekseiTovkachev/dms-clock/issues/41)
+- Guarded optional launcher-order settings APIs and clamped initial Stopwatch readout sizing against zero-width font warnings. [#44](https://github.com/AlekseiTovkachev/dms-clock/issues/44)
 
 ## 0.1.1 — 2026-12-19
 
