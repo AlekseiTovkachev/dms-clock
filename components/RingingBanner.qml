@@ -121,6 +121,7 @@ DCard {
                             StyledText {
                                 width: parent.width
                                 text: alertRowCard.row?.title ?? I18n.trFor("dmsClock", "Alert")
+                                textFormat: Text.PlainText
                                 font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.onErrorContainer

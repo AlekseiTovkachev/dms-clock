@@ -253,6 +253,7 @@ PluginSettings {
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Theme.fontWeightMedium
                     color: modeGroup.soundResolution.customPathInvalid ? Theme.warning : Theme.surfaceText
+                    textFormat: Text.PlainText
                     elide: Text.ElideMiddle
                     text: {
                         const label = SettingsMod.formatSoundPresetLabel(modeGroup.soundResolution.path);

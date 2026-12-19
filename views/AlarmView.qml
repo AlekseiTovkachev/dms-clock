@@ -395,6 +395,7 @@ Item {
 
                     StyledText {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: {
                             if (root.nextUpcoming && root.nextUpcomingPreview) {
                                 const lbl = root.nextUpcoming.alarm.label;
@@ -530,6 +531,7 @@ Item {
                                     leftPadding: Theme.spacingS
                                     width: Math.min(implicitWidth, Math.max(60, parent.width - alarmTimeDigits.implicitWidth - 40))
                                     text: alarmRow.alarm?.label ?? ""
+                                    textFormat: Text.PlainText
                                     font.pixelSize: Theme.fontSizeMedium
                                     color: alarmsCard.mutedColor
                                     opacity: alarmRow.isActiveVisual ? 1.0 : 0.65

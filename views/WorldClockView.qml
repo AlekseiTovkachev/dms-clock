@@ -375,6 +375,7 @@ Item {
                     topPadding: Theme.spacingM
                     bottomPadding: Theme.spacingM
                     text: I18n.trFor("dmsClock", "No cities match \"%1\"").arg(root.searchQuery.trim())
+                    textFormat: Text.PlainText
                     font.pixelSize: Theme.fontSizeMedium
                     color: pickerCard.mutedColor
                 }
