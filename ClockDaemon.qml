@@ -104,6 +104,7 @@ QtObject {
         if (!result) return
         nowMs = result.snapshot.nowMs; snapshot = result.snapshot; stateRevision += 1
         _applyEffects(result.effects)
+        _scheduleNextTick(result.snapshot.nowMs)
     }
 
     function stopTestSound() { preview.stop() }
@@ -310,12 +311,33 @@ QtObject {
         }
     }
 
+    function _nextTickInterval(now) {
+        const toNextSecond = 1000 - (now % 1000)
+        let delay = toNextSecond < 50 ? toNextSecond + 1000 : toNextSecond
+        if (!root.hasActiveWork) return delay
+        let nextDeadline = Infinity
+        for (const t of root.timers) if (t?.status === "running" && typeof t.endAtMs === "number") nextDeadline = Math.min(nextDeadline, t.endAtMs)
+        if (root.pomodoro?.status === "running" && typeof root.pomodoro.endAtMs === "number") nextDeadline = Math.min(nextDeadline, root.pomodoro.endAtMs)
+        for (const a of root.alarms) if (typeof a?.snoozeUntilMs === "number") nextDeadline = Math.min(nextDeadline, a.snoozeUntilMs)
+        for (const al of root.ringingAlerts) if (typeof al?.autoStopAtMs === "number") nextDeadline = Math.min(nextDeadline, al.autoStopAtMs)
+        if (isFinite(nextDeadline)) delay = Math.min(delay, Math.max(10, Math.ceil(nextDeadline - now)))
+        return delay
+    }
+
+    function _scheduleNextTick(now) {
+        _engineTickTimer.interval = _nextTickInterval(now)
+        _engineTickTimer.restart()
+    }
+
     readonly property Timer _engineTickTimer: Timer {
-        interval: root.hasActiveWork ? 250 : 1000; repeat: true; running: true
+        interval: 1000; repeat: false; running: true
         onTriggered: {
             const now = Date.now(), result = root._ensureEngine().tickIfChanged(now)
             if (result) root._commitResult(result)
-            else if (root.hasActiveWork) root.nowMs = now
+            else {
+                if (root.hasActiveWork) root.nowMs = now
+                root._scheduleNextTick(now)
+            }
         }
     }
 

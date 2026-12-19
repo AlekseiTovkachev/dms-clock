@@ -80,7 +80,7 @@ Item {
     onWidthChanged: mapCanvas.requestPaint()
     onHeightChanged: mapCanvas.requestPaint()
     on_DarkSurfaceChanged: mapCanvas.requestPaint()
-    Connections { target: Theme; function onOnSurfaceChanged() { mapCanvas.requestPaint() } function onPrimaryChanged() { mapCanvas.requestPaint() } }
+    Connections { target: Theme; function onOnSurfaceChanged() { mapCanvas.requestPaint() } function onPrimaryChanged() { mapCanvas.requestPaint() } function onScrimColorChanged() { mapCanvas.requestPaint() } }
 
     component PinAnim: DC.DAnim { duration: DC.Style.expressiveDurations.expressiveFastSpatial; easing.bezierCurve: DC.Style.expressiveCurves.expressiveFastSpatial }
 
@@ -106,7 +106,7 @@ Item {
                     ctx.lineTo(x, Math.max(-2, Math.min(h + 2, y)))
                 }
                 ctx.lineTo(w, edgeY); ctx.closePath()
-                ctx.fillStyle = root._darkSurface ? "rgba(0, 0, 0, 0.22)" : "rgba(0, 0, 0, 0.055)"; ctx.fill(); ctx.restore()
+                ctx.fillStyle = root._rgba(Theme.scrimColor, root._darkSurface ? 0.22 : 0.055); ctx.fill(); ctx.restore()
 
                 // Dot-matrix continents shaded by solar altitude (3 batched fills)
                 const r = Math.max(1.0, Math.min(1.65, Math.min(pw / MapData.MAP_COLS, ph / MapData.MAP_ROWS) * 0.30)), twoPi = Math.PI * 2
@@ -167,7 +167,7 @@ Item {
                 StyledText { visible: !!root._activeTooltip?.time; anchors.verticalCenter: parent.verticalCenter; text: root._activeTooltip?.time ?? ""; font.pixelSize: Theme.fontSizeSmall; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }); color: root._activeTooltip?.isLocal ? Theme.onSurfaceVariant : Theme.primary }
                 Row {
                     visible: !!root._activeTooltip?.weatherTemp; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                    DIcon { visible: !!root._activeTooltip?.weatherIcon; anchors.verticalCenter: parent.verticalCenter; name: root._activeTooltip?.weatherIcon ?? ""; size: 13; color: Theme.onSurfaceVariant }
+                    DIcon { visible: !!root._activeTooltip?.weatherIcon; anchors.verticalCenter: parent.verticalCenter; name: root._activeTooltip?.weatherIcon ?? ""; size: Theme.iconSizeSmall; color: Theme.onSurfaceVariant }
                     StyledText { anchors.verticalCenter: parent.verticalCenter; text: root._activeTooltip?.weatherTemp ?? ""; font.pixelSize: Theme.fontSizeSmall; font.features: ({ "tnum": 1 }); color: Theme.onSurfaceVariant }
                 }
             }

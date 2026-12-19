@@ -124,8 +124,8 @@ Item {
 
                         Row {
                             spacing: 2
-                            StyledText { id: localHmText; text: root._localHm; font.pixelSize: 40; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }); color: heroCard.contentColor }
-                            StyledText { visible: root._localSec !== ""; anchors.baseline: localHmText.baseline; text: root._localSec; font.pixelSize: 22; font.features: ({ "tnum": 1 }); color: heroCard.mutedColor }
+                            StyledText { id: localHmText; text: root._localHm; font.pixelSize: Theme.fontSizeDisplay; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }); color: heroCard.contentColor }
+                            StyledText { visible: root._localSec !== ""; anchors.baseline: localHmText.baseline; text: root._localSec; font.pixelSize: Theme.fontSizeXLarge; font.features: ({ "tnum": 1 }); color: heroCard.mutedColor }
                             StyledText { visible: root.localDisplay.period !== ""; anchors.baseline: localHmText.baseline; leftPadding: Theme.spacingXS; text: root.localDisplay.period; font.pixelSize: Theme.fontSizeMedium; font.weight: Theme.fontWeightMedium; color: heroCard.mutedColor }
                         }
 
@@ -138,7 +138,7 @@ Item {
                                 Row {
                                     id: localWeatherRow; spacing: 3
                                     StyledText { anchors.verticalCenter: parent.verticalCenter; text: "·"; font.pixelSize: Theme.fontSizeSmall; color: heroCard.mutedColor }
-                                    DIcon { anchors.verticalCenter: parent.verticalCenter; name: root.localWeather?.icon ?? ""; size: 15; color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor }
+                                    DIcon { anchors.verticalCenter: parent.verticalCenter; name: root.localWeather?.icon ?? ""; size: Theme.iconSizeSmall; color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor }
                                     StyledText { anchors.verticalCenter: parent.verticalCenter; text: root.localWeather?.temp ?? ""; font.pixelSize: Theme.fontSizeSmall; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }); color: localWeatherArea.containsMouse ? Theme.primary : heroCard.mutedColor }
                                 }
                                 MouseArea {
@@ -181,15 +181,16 @@ Item {
                 DSearchField { id: searchField; Layout.fillWidth: true; placeholderText: root.tr("Search city, airport code, country or UTC offset"); text: root.searchQuery; onTextEdited: root.searchQuery = text; onCleared: root.searchQuery = "" }
                 StyledText { visible: root.searchResults.length === 0; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; topPadding: Theme.spacingM; bottomPadding: Theme.spacingM; text: root.tr("No cities match \"%1\"").arg(root.searchQuery.trim()); textFormat: Text.PlainText; font.pixelSize: Theme.fontSizeMedium; color: pickerCard.mutedColor }
 
-                ListView {
+                DListView {
                     id: resultsList
-                    visible: root.searchResults.length > 0; Layout.fillWidth: true; Layout.fillHeight: true; implicitHeight: Math.min(count * 46, 220)
+                    readonly property real rowHeight: Theme.buttonHeightS + Theme.spacingS
+                    visible: root.searchResults.length > 0; Layout.fillWidth: true; Layout.fillHeight: true; implicitHeight: Math.min(count * rowHeight, rowHeight * 4.5)
                     clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.searchResults
 
                     delegate: Item {
                         id: resultRow; required property int index; required property var modelData
                         readonly property bool alreadyAdded: root._addedIdSet.has(modelData.id)
-                        width: ListView.view.width; height: 46
+                        width: ListView.view.width; height: resultsList.rowHeight
 
                         Column {
                             anchors { left: parent.left; right: addEntryBtn.left; rightMargin: Theme.spacingS; verticalCenter: parent.verticalCenter } spacing: 1
@@ -220,17 +221,18 @@ Item {
             visible: root.cityDisplays.length > 0; Layout.fillWidth: true; Layout.fillHeight: true
             pad: Theme.spacingL; implicitHeight: visible ? citiesList.implicitHeight + pad * 2 : 0
 
-            ListView {
+            DListView {
                 id: citiesList
+                readonly property real rowHeight: Theme.buttonHeightM
                 anchors { fill: parent; leftMargin: -Theme.spacingS; rightMargin: -Theme.spacingS }
-                implicitHeight: Math.min(count * 54, 270); clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.cityDisplays.length
+                implicitHeight: Math.min(count * rowHeight, rowHeight * 5); clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.cityDisplays.length
 
                 delegate: Item {
                     id: cityRow; required property int index
                     readonly property var city: root.cityDisplays[index] ?? null
                     readonly property var weather: city ? (root.cityWeatherMap[city.id] || null) : null
                     readonly property bool isHovered: city !== null && root.hoveredCityId === city.id
-                    width: ListView.view.width; height: 54
+                    width: ListView.view.width; height: citiesList.rowHeight
 
                     Rectangle { anchors { fill: parent; topMargin: 2; bottomMargin: 2 } radius: Theme.cornerRadiusS; color: cityRow.isHovered ? Theme.withAlpha(Theme.primary, 0.08) : "transparent" }
                     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton; onEntered: if (cityRow.city) root.hoveredCityId = cityRow.city.id; onExited: if (cityRow.city && root.hoveredCityId === cityRow.city.id) root.hoveredCityId = "" }
@@ -266,9 +268,9 @@ Item {
 
                         Row {
                             id: manageActions; visible: root.managingCities; anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: 2
-                            DActionButton { iconName: "keyboard_arrow_up"; iconSize: Theme.iconSizeSmall; buttonSize: 30; enabled: cityRow.index > 0; tooltipText: root.tr("Move up"); onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index - 1 }) }
-                            DActionButton { iconName: "keyboard_arrow_down"; iconSize: Theme.iconSizeSmall; buttonSize: 30; enabled: cityRow.index < root.cityDisplays.length - 1; tooltipText: root.tr("Move down"); onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index + 1 }) }
-                            DActionButton { iconName: "close"; iconSize: Theme.iconSizeSmall; iconColor: Theme.error; buttonSize: 30; tooltipText: root.tr("Remove city"); onClicked: if (cityRow.city) root.daemon?.removeWorldClock(cityRow.city.id) }
+                            DActionButton { iconName: "keyboard_arrow_up"; iconSize: Theme.iconSizeSmall; buttonSize: Theme.buttonHeightXXS; enabled: cityRow.index > 0; tooltipText: root.tr("Move up"); onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index - 1 }) }
+                            DActionButton { iconName: "keyboard_arrow_down"; iconSize: Theme.iconSizeSmall; buttonSize: Theme.buttonHeightXXS; enabled: cityRow.index < root.cityDisplays.length - 1; tooltipText: root.tr("Move down"); onClicked: root.daemon?.dispatch({ type: "reorderWorldClock", fromIndex: cityRow.index, toIndex: cityRow.index + 1 }) }
+                            DActionButton { iconName: "close"; iconSize: Theme.iconSizeSmall; iconColor: Theme.error; buttonSize: Theme.buttonHeightXXS; tooltipText: root.tr("Remove city"); onClicked: if (cityRow.city) root.daemon?.removeWorldClock(cityRow.city.id) }
                         }
                     }
 

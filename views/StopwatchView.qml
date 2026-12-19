@@ -100,7 +100,7 @@ Item {
                         id: primary; anchors.horizontalCenter: parent.horizontalCenter
                         text: root.tr(root.stopwatchRunning ? "Pause" : root.hasElapsed ? "Resume" : "Start")
                         minimumWidth: Math.max(Theme.buttonMinWidth, primaryLabelMetrics.implicitWidth + iconSize + horizontalPadding * 2 + Theme.spacingM)
-                        iconName: root.stopwatchRunning ? "pause" : "play_arrow"; variant: "filled"; buttonHeight: 44; enabled: !!root.daemon
+                        iconName: root.stopwatchRunning ? "pause" : "play_arrow"; variant: "filled"; buttonHeight: Theme.buttonHeightS; enabled: !!root.daemon
                         onClicked: root.daemon?.dispatch({ type: "stopwatchToggle" })
                     }
                     DButton {
@@ -142,8 +142,8 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.outlineVariant }
 
-                ListView {
-                    Layout.fillWidth: true; Layout.fillHeight: true; implicitHeight: Math.min(count * Theme.buttonHeightS, 240)
+                DListView {
+                    Layout.fillWidth: true; Layout.fillHeight: true; implicitHeight: Math.min(count * Theme.buttonHeightS, Theme.buttonHeightS * 6)
                     clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.lapCount
                     onCountChanged: positionViewAtBeginning()
 

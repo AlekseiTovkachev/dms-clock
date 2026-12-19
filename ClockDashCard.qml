@@ -84,7 +84,7 @@ DashCardComponent {
     onLiveChanged: if (live) { nowMs = Date.now(); frameTime = nowMs }
 
     Timer {
-        interval: root.kind === "stopwatch" && root.isActive ? 50 : (root.isActive || root.isRinging ? 250 : 1000)
+        interval: root.kind === "stopwatch" && root.isActive ? 50 : 1000
         repeat: true; running: root.live; triggeredOnStart: true; onTriggered: root.nowMs = Date.now()
     }
 
@@ -191,7 +191,7 @@ DashCardComponent {
                                 id: cityTimeRow; anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: Theme.spacingXS
                                 Row {
                                     visible: !root.isNarrowWidth && cityRow.weather !== null; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    DIcon { anchors.verticalCenter: parent.verticalCenter; name: cityRow.weather?.icon ?? ""; size: 13; color: root.fgSecondary }
+                                    DIcon { anchors.verticalCenter: parent.verticalCenter; name: cityRow.weather?.icon ?? ""; size: Theme.iconSizeSmall; color: root.fgSecondary }
                                     StyledText { anchors.verticalCenter: parent.verticalCenter; text: cityRow.weather?.temp ?? ""; font.pixelSize: Theme.fontSizeXSmall; font.features: ({ "tnum": 1 }); color: root.fgSecondary }
                                 }
                                 StyledText { anchors.verticalCenter: parent.verticalCenter; text: cityRow.city?.displayTime ?? ""; font.pixelSize: Theme.fontSizeSmall; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }); color: root.fgPrimary }
