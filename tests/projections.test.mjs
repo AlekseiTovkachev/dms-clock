@@ -211,3 +211,33 @@ test("projection quickItems puts the primary item first and drives middle-click 
   click();
   assert.equal(engine.getSurfaceProjection(now, true).timerId, "long");
 });
+
+test("surface projection routes default titles and statuses through translate while preserving user labels", () => {
+  const now = new Date(2025, 11, 18, 10, 0, 0).getTime();
+  const translate = (s) => `[${s}]`;
+  const engine = createClockEngine({ nowMs: now });
+
+  assert.equal(engine.getSurfaceProjection(now, true, { translate }).title, "[Local Time]");
+
+  engine.dispatch({ type: "addWorldClock", city: { id: "london", city: "London", country: "UK", iana: "Europe/London", offsetMinutes: 0, abbr: "GMT" } }, now);
+  const worldProj = engine.getSurfaceProjection(now, true, { translate, localOffsetMinutes: 0 });
+  assert.equal(worldProj.title, "[World Clock]");
+  assert.equal(worldProj.worldClocks[0].dayDeltaLabel, "[Today]");
+  assert.equal(worldProj.worldClocks[0].relativeOffsetLabel, "[Same time]");
+
+  engine.dispatch({ type: "addAlarm", id: "a1", hour: 15, minute: 0, label: "", enabled: true }, now);
+  assert.equal(engine.getSurfaceProjection(now, true, { translate }).title, "[Next Alarm]");
+
+  engine.dispatch({ type: "stopwatchStart" }, now);
+  assert.equal(engine.getSurfaceProjection(now + 1000, true, { translate }).quickItems[0].title, "[Stopwatch]");
+
+  engine.dispatch({ type: "enqueueAlert", id: "al-user", sourceType: "alarm", sourceId: "a1", label: "Wake Up", startedAtMs: now }, now);
+  engine.dispatch({ type: "enqueueAlert", id: "al-anon", sourceType: "timer", sourceId: "t1", label: "", startedAtMs: now }, now);
+  const ringProj = engine.getSurfaceProjection(now + 1000, true, { translate });
+  assert.equal(ringProj.title, "Wake Up");
+  assert.equal(ringProj.subtitle, "[[Alarm ringing] · +1 more]");
+  assert.equal(ringProj.ringingRows[0].title, "Wake Up");
+  assert.equal(ringProj.ringingRows[0].subtitle, "[Alarm ringing]");
+  assert.equal(ringProj.ringingRows[1].title, "[Timer]");
+  assert.equal(ringProj.ringingRows[1].subtitle, "[Timer] • -00:01");
+});

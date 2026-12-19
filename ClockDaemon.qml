@@ -181,14 +181,18 @@ QtObject {
             case "syncAudio":
                 _alertAudio.sync(effect);
                 break;
-            case "showNotification":
+            case "showNotification": {
+                const translateBody = effect.title === "Pomodoro complete"
+                    || effect.body === "Alarm ringing"
+                    || effect.body === "Countdown reached 00:00";
                 _ensureNotifications().show(Object.assign({}, effect, {
                     title: I18n.trFor("dmsClock", effect.title),
-                    // Alarm and timer bodies may be user-provided labels.
-                    body: effect.title === "Pomodoro complete" ? I18n.trFor("dmsClock", effect.body) : effect.body,
+                    // Alarm and timer bodies may be user-provided labels; only translate engine fallbacks.
+                    body: translateBody ? I18n.trFor("dmsClock", effect.body) : effect.body,
                     actions: effect.actions.map(action => ({ id: action.id, label: I18n.trFor("dmsClock", action.label) }))
                 }));
                 break;
+            }
             case "dismissNotification":
                 if (_notifications)
                     _notifications.dismiss(effect.alertId);
@@ -214,8 +218,13 @@ QtObject {
             case "copyClipboard":
                 if (effect.text) {
                     Quickshell.execDetached([Proc.dmsBin || "dms", "cl", "copy", "--", effect.text]);
-                    if (effect.toastMessage)
-                        ToastService.showInfo(effect.toastMessage, "", "", "dmsClock");
+                    if (effect.toastMessage) {
+                        const m = /^Copied (\d+) laps to clipboard$/.exec(effect.toastMessage);
+                        const msg = m
+                            ? I18n.trFor("dmsClock", "Copied %1 laps to clipboard").arg(m[1])
+                            : I18n.trFor("dmsClock", effect.toastMessage);
+                        ToastService.showInfo(msg, "", "", "dmsClock");
+                    }
                 }
                 break;
             case "setDnd":

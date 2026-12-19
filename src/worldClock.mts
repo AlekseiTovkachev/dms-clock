@@ -18,6 +18,7 @@ export const TIMEZONE_REFRESH_BUCKET_MS = 30 * 60_000;
 
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const identity = (text: string): string => text;
 
 const pad2 = (n: number): string => String(Math.floor(Math.abs(n))).padStart(2, "0");
 
@@ -181,9 +182,9 @@ export function parseLocalIanaFromTimezoneOutput(stdout: string): string {
   return "";
 }
 
-export function formatRelativeOffset(deltaMinutes: number): string {
+export function formatRelativeOffset(deltaMinutes: number, tr = identity): string {
   const n = deltaMinutes === 0 ? 0 : Math.round(deltaMinutes);
-  if (n === 0) return "Same time";
+  if (n === 0) return tr("Same time");
   const sign = n > 0 ? "+" : "-";
   const abs = Math.abs(n);
   const h = Math.floor(abs / 60);
@@ -191,8 +192,16 @@ export function formatRelativeOffset(deltaMinutes: number): string {
   return h > 0 && m > 0 ? `${sign}${h}h ${m}m` : h > 0 ? `${sign}${h}h` : `${sign}${m}m`;
 }
 
-export const formatDayDelta = (d: number): string =>
-  d === 0 ? "Today" : d === 1 ? "Tomorrow" : d === -1 ? "Yesterday" : d > 1 ? `+${d} days` : `${d} days`;
+export const formatDayDelta = (d: number, tr = identity): string =>
+  d === 0
+    ? tr("Today")
+    : d === 1
+      ? tr("Tomorrow")
+      : d === -1
+        ? tr("Yesterday")
+        : d > 1
+          ? tr("+%1 days").replace("%1", String(d))
+          : tr("%1 days").replace("%1", String(d));
 
 export const resolveUse24HourClock = (override: TimeFormatOverride, systemUse24Hour: boolean): boolean =>
   override === "24h" ? true : override === "12h" ? false : systemUse24Hour === true;
@@ -276,6 +285,7 @@ export function computeWorldClockDisplay(
   nowMs: number,
   localOffsetMinutes: number,
   use24Hour: boolean,
+  tr = identity,
 ): WorldClockDisplay {
   const localOffset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
     ? (localOffsetMinutes === 0 ? 0 : Math.round(localOffsetMinutes))
@@ -298,9 +308,9 @@ export function computeWorldClockDisplay(
     iana: city.iana,
     ...formatted,
     dayDelta,
-    dayDeltaLabel: formatDayDelta(dayDelta),
+    dayDeltaLabel: formatDayDelta(dayDelta, tr),
     relativeOffsetMinutes,
-    relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes),
+    relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes, tr),
     utcOffsetLabel,
     abbr: typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel,
     resolvedOffsetMinutes: resolvedOffset,

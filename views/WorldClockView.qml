@@ -76,7 +76,8 @@ Item {
     readonly property var cityDisplays: {
         void _daemonRevision;
         const localOffset = ClockEngineMod.getLocalOffsetMinutes(root.nowMs);
-        return root._savedCities.map(c => ClockEngineMod.computeWorldClockDisplay(c, root.nowMs, localOffset, root._use24Hour));
+        const tr = text => I18n.trFor("dmsClock", text);
+        return root._savedCities.map(c => ClockEngineMod.computeWorldClockDisplay(c, root.nowMs, localOffset, root._use24Hour, tr));
     }
 
     readonly property var _addedIdSet: new Set(root._savedCities.map(c => c?.id).filter(Boolean))
@@ -549,7 +550,7 @@ Item {
                             spacing: Theme.spacingXS
 
                             StyledText {
-                                text: I18n.trFor("dmsClock", cityRow.city?.dayDeltaLabel ?? "")
+                                text: cityRow.city?.dayDeltaLabel ?? ""
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: cityRow.city?.dayDelta ? Theme.fontWeightMedium : Theme.fontWeight
                                 color: cityRow.city?.dayDelta ? citiesCard.accentColor : citiesCard.mutedColor

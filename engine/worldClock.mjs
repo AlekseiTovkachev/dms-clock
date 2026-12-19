@@ -5,6 +5,7 @@ export const LOCAL_IANA_KEY = "__LOCAL_IANA__";
 export const TIMEZONE_REFRESH_BUCKET_MS = 30 * 60000;
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const identity = (text) => text;
 const pad2 = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
 function normalizeSearchText(input) {
     const lowered = input.toLowerCase();
@@ -174,17 +175,25 @@ export function parseLocalIanaFromTimezoneOutput(stdout) {
     }
     return "";
 }
-export function formatRelativeOffset(deltaMinutes) {
+export function formatRelativeOffset(deltaMinutes, tr = identity) {
     const n = deltaMinutes === 0 ? 0 : Math.round(deltaMinutes);
     if (n === 0)
-        return "Same time";
+        return tr("Same time");
     const sign = n > 0 ? "+" : "-";
     const abs = Math.abs(n);
     const h = Math.floor(abs / 60);
     const m = abs % 60;
     return h > 0 && m > 0 ? `${sign}${h}h ${m}m` : h > 0 ? `${sign}${h}h` : `${sign}${m}m`;
 }
-export const formatDayDelta = (d) => d === 0 ? "Today" : d === 1 ? "Tomorrow" : d === -1 ? "Yesterday" : d > 1 ? `+${d} days` : `${d} days`;
+export const formatDayDelta = (d, tr = identity) => d === 0
+    ? tr("Today")
+    : d === 1
+        ? tr("Tomorrow")
+        : d === -1
+            ? tr("Yesterday")
+            : d > 1
+                ? tr("+%1 days").replace("%1", String(d))
+                : tr("%1 days").replace("%1", String(d));
 export const resolveUse24HourClock = (override, systemUse24Hour) => override === "24h" ? true : override === "12h" ? false : systemUse24Hour === true;
 function getShiftedParts(nowMs, offsetMinutes) {
     const s = new Date(nowMs + offsetMinutes * 60000);
@@ -243,7 +252,7 @@ export function computeLocalClockDisplay(nowMs, localOffsetMinutes, localAbbr, u
     const utcOffsetLabel = formatUtcOffset(offset);
     return Object.assign(Object.assign({}, formatted), { dateLabel: `${SHORT_WEEKDAYS[parts.dayOfWeek] || ""}, ${SHORT_MONTHS[parts.month] || ""} ${parts.day}`, utcOffsetLabel, abbr: typeof localAbbr === "string" && localAbbr.trim() ? localAbbr.trim() : utcOffsetLabel, offsetMinutes: offset });
 }
-export function computeWorldClockDisplay(city, nowMs, localOffsetMinutes, use24Hour) {
+export function computeWorldClockDisplay(city, nowMs, localOffsetMinutes, use24Hour, tr = identity) {
     const localOffset = typeof localOffsetMinutes === "number" && isFinite(localOffsetMinutes)
         ? (localOffsetMinutes === 0 ? 0 : Math.round(localOffsetMinutes))
         : getLocalOffsetMinutes(nowMs);
@@ -256,7 +265,7 @@ export function computeWorldClockDisplay(city, nowMs, localOffsetMinutes, use24H
     const formatted = formatClockParts(cityParts.hours, cityParts.minutes, cityParts.seconds, use24Hour, false);
     const utcOffsetLabel = formatUtcOffset(resolvedOffset);
     const coords = findCityCoordinates(city.id, city.iana);
-    return Object.assign(Object.assign({ id: city.id, city: city.city, country: city.country, iana: city.iana }, formatted), { dayDelta, dayDeltaLabel: formatDayDelta(dayDelta), relativeOffsetMinutes, relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes), utcOffsetLabel, abbr: typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel, resolvedOffsetMinutes: resolvedOffset, isFallbackOffset: !hasResolved, lat: coords ? coords.lat : null, lon: coords ? coords.lon : null });
+    return Object.assign(Object.assign({ id: city.id, city: city.city, country: city.country, iana: city.iana }, formatted), { dayDelta, dayDeltaLabel: formatDayDelta(dayDelta, tr), relativeOffsetMinutes, relativeOffsetLabel: formatRelativeOffset(relativeOffsetMinutes, tr), utcOffsetLabel, abbr: typeof city.abbr === "string" && city.abbr.trim() ? city.abbr.trim() : utcOffsetLabel, resolvedOffsetMinutes: resolvedOffset, isFallbackOffset: !hasResolved, lat: coords ? coords.lat : null, lon: coords ? coords.lon : null });
 }
 export const getTimezoneRefreshBucket = (nowMs) => Math.floor(nowMs / TIMEZONE_REFRESH_BUCKET_MS);
 export const collectUniqueIanas = (worldClocks) => Array.from(new Set(worldClocks.map((c) => c.iana).filter(isValidIanaTimezone)));

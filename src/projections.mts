@@ -103,28 +103,28 @@ function stopwatchActions(running: boolean): { primary: SurfaceAction; secondary
   };
 }
 
-function buildAlertRow(alert: RingingAlert, settings: ClockSettings, now: number): SurfaceAlertRow {
+function buildAlertRow(alert: RingingAlert, settings: ClockSettings, now: number, tr: (text: string) => string): SurfaceAlertRow {
   const { primary, secondary } = alertActions(alert);
   if (alert.sourceType === "alarm") {
     return {
       id: alert.id,
       sourceType: alert.sourceType,
       icon: "alarm",
-      title: alert.label.trim() || "Alarm",
-      subtitle: "Alarm ringing",
+      title: alert.label.trim() || tr("Alarm"),
+      subtitle: tr("Alarm ringing"),
       primary,
       secondary,
     };
   }
   if (alert.sourceType === "timer") {
     const overtime = settings.timerOvertimeEnabled
-      ? `Timer • ${formatOvertimeDuration(Math.max(0, now - alert.startedAtMs))}`
-      : "Timer finished";
+      ? `${tr("Timer")} • ${formatOvertimeDuration(Math.max(0, now - alert.startedAtMs))}`
+      : tr("Timer finished");
     return {
       id: alert.id,
       sourceType: alert.sourceType,
       icon: "hourglass_bottom",
-      title: alert.label.trim() || "Timer",
+      title: alert.label.trim() || tr("Timer"),
       subtitle: overtime,
       primary,
       secondary,
@@ -134,8 +134,8 @@ function buildAlertRow(alert: RingingAlert, settings: ClockSettings, now: number
     id: alert.id,
     sourceType: alert.sourceType,
     icon: "self_improvement",
-    title: alert.label.trim() || "Pomodoro",
-    subtitle: "Pomodoro complete",
+    title: alert.label.trim() || tr("Pomodoro"),
+    subtitle: tr("Pomodoro complete"),
     primary,
     secondary,
   };
@@ -155,7 +155,7 @@ function buildQuickItems(
     const { primary, secondary } = alertActions(alert);
     items.push({
       id: `alert:${alert.id}`,
-      title: alert.label.trim() || (alert.sourceType === "alarm" ? "Alarm" : alert.sourceType === "timer" ? "Timer" : "Pomodoro"),
+      title: alert.label.trim() || tr(alert.sourceType === "alarm" ? "Alarm" : alert.sourceType === "timer" ? "Timer" : "Pomodoro"),
       time: tr("Ringing"),
       isRinging: true,
       isPaused: false,
@@ -169,7 +169,7 @@ function buildQuickItems(
     const { primary, secondary } = timerActions(timer);
     items.push({
       id: `timer:${timer.id}`,
-      title: timer.label.trim() || "Timer",
+      title: timer.label.trim() || tr("Timer"),
       time: formatTimerDuration(getTimerRemainingMs(timer, now)),
       isRinging: false,
       isPaused: timer.status === "paused",
@@ -197,7 +197,7 @@ function buildQuickItems(
     const { primary, secondary } = stopwatchActions(sw.running);
     items.push({
       id: "stopwatch",
-      title: "Stopwatch",
+      title: tr("Stopwatch"),
       time: formatStopwatchDuration(getStopwatchElapsedMs(sw, now), { precision: "seconds" }),
       isRinging: false,
       isPaused: !sw.running,
@@ -211,7 +211,7 @@ function buildQuickItems(
     const target = new Date(alarm.snoozeUntilMs);
     items.push({
       id: `alarm:${alarm.id}`,
-      title: alarm.label.trim() || "Snoozed Alarm",
+      title: alarm.label.trim() || tr("Snoozed Alarm"),
       time: formatAlarmTime(target.getHours(), target.getMinutes(), use24Hour).displayTime,
       isRinging: false,
       isPaused: false,
@@ -241,9 +241,9 @@ export function computeSurfaceProjection(
     ? options.localOffsetMinutes
     : getLocalOffsetMinutes(now);
   const localClock = computeLocalClockDisplay(now, localOffset, options?.localTimezoneAbbr ?? "", use24Hour);
-  const worldClocks = state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour));
+  const worldClocks = state.worldClocks.map((c) => computeWorldClockDisplay(c, now, localOffset, use24Hour, tr));
   const shortLocalTime = formatShortLocalTime(localClock, use24Hour);
-  const ringingRows = state.activeAlerts.map((a) => buildAlertRow(a, settings, now));
+  const ringingRows = state.activeAlerts.map((a) => buildAlertRow(a, settings, now, tr));
 
   const finish = (
     patch: Partial<SurfaceProjection> & Pick<SurfaceProjection, "kind" | "targetSubTab" | "icon" | "title" | "subtitle" | "primaryText" | "compactText">,
@@ -283,8 +283,8 @@ export function computeSurfaceProjection(
     const extra = state.activeAlerts.length - 1;
     const { primary, secondary } = alertActions(primaryAlert);
     let rawTab: SubTabId = "pomodoro";
-    let defaultTitle = "Pomodoro";
-    let statusLabel = "Pomodoro complete";
+    let defaultTitle = tr("Pomodoro");
+    let statusLabel = tr("Pomodoro complete");
     let text = "00:00";
     let timerId: string | null = null;
     let alarmId: string | null = null;
@@ -292,15 +292,15 @@ export function computeSurfaceProjection(
 
     if (primaryAlert.sourceType === "alarm") {
       rawTab = "alarm";
-      defaultTitle = "Alarm";
-      statusLabel = "Alarm ringing";
+      defaultTitle = tr("Alarm");
+      statusLabel = tr("Alarm ringing");
       alarmId = primaryAlert.sourceId;
       const alarm = state.alarms.find((a) => a.id === primaryAlert.sourceId);
-      text = alarm ? formatAlarmTime(alarm.hour, alarm.minute, use24Hour).displayTime : "Alarm";
+      text = alarm ? formatAlarmTime(alarm.hour, alarm.minute, use24Hour).displayTime : tr("Alarm");
     } else if (primaryAlert.sourceType === "timer") {
       rawTab = "timer";
-      defaultTitle = "Timer";
-      statusLabel = "Timer finished";
+      defaultTitle = tr("Timer");
+      statusLabel = tr("Timer finished");
       timerId = primaryAlert.sourceId;
       elapsedMs = Math.max(0, now - primaryAlert.startedAtMs);
       text = settings.timerOvertimeEnabled ? formatOvertimeDuration(elapsedMs) : "00:00";
@@ -311,7 +311,7 @@ export function computeSurfaceProjection(
       targetSubTab: resolveVisibleSubTab(rawTab, settings),
       icon: "notifications_active",
       title: primaryAlert.label.trim() || defaultTitle,
-      subtitle: extra > 0 ? `${statusLabel} · +${extra} more` : statusLabel,
+      subtitle: extra > 0 ? tr("%1 · +%2 more").replace("%1", statusLabel).replace("%2", String(extra)) : statusLabel,
       primaryText: text,
       compactText: text,
       isRinging: true,
@@ -417,7 +417,7 @@ export function computeSurfaceProjection(
       kind: "alarm",
       targetSubTab: "alarm",
       icon: "snooze",
-      title: snoozed.alarm.label.trim() || "Snoozed Alarm",
+      title: snoozed.alarm.label.trim() || tr("Snoozed Alarm"),
       subtitle: preview ? preview.summary : time,
       primaryText: time,
       compactText: time,
@@ -449,7 +449,7 @@ export function computeSurfaceProjection(
       kind: "alarm",
       targetSubTab: "alarm",
       icon: "alarm",
-      title: upcoming.alarm.label.trim() || "Next Alarm",
+      title: upcoming.alarm.label.trim() || tr("Next Alarm"),
       subtitle: preview ? preview.summary : time,
       primaryText: time,
       compactText: time,
@@ -463,7 +463,7 @@ export function computeSurfaceProjection(
     kind: "worldClock",
     targetSubTab: resolveVisibleSubTab("worldClock", settings),
     icon: worldClocks.length > 0 ? "public" : "schedule",
-    title: worldClocks.length > 0 ? "World Clock" : "Local Time",
+    title: worldClocks.length > 0 ? tr("World Clock") : tr("Local Time"),
     subtitle: localClock.abbr ? `${localClock.dateLabel} · ${localClock.abbr}` : localClock.dateLabel,
     primaryText: shortLocalTime,
     compactText: shortLocalTime,
