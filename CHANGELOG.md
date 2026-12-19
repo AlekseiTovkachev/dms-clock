@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Toggle **Prioritize Clock** to show Clock above Settings and other plugins in All mode or restore the previous order.
+- Search over 34,000 cities and 9,000 airport codes offline in the World Clock picker and launcher. Compare places with `time difference TLV JFK`. [#42](https://github.com/AlekseiTovkachev/dms-clock/issues/42)
+- Type `clock` in the launcher for quick controls, the next alarm, and shortcuts to visible Clock tabs.
+- Preview and set one-time alarms, check upcoming alarms, or use `alarm snooze` and `alarm dismiss` for individual ringing alarms.
+- Start, pause, and resume Stopwatch and Pomodoro from the DMS launcher.
+- Look up local times and cached weather or compare two cities from the DMS launcher.
+- Type `timer` or `clock timer` in the launcher to control individual countdowns and start saved presets.
+- Delete a paused timer directly from the DankBar popout.
+- Start named timers from the DMS launcher with `timer 20m Pizza` or the dedicated shortcut `clock 20m Pizza`.
+
 ## 0.1.1 — 2026-12-19
 
 - Fixed keyboard entry in Timer and Alarm. Entering `00:01:30` now starts a 90-second timer, and `245` sets a 24-hour alarm for 02:45. Invalid times are flagged before saving. [#32](https://github.com/AlekseiTovkachev/dms-clock/issues/32)

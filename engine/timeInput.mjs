@@ -1,13 +1,14 @@
 // Pure keyboard state machines for DigitStepper (Timer HH:MM:SS) and Alarm (HMM/HHMM + 12h/24h).
 const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, "0");
+const clampInt = (n, min, max) => Math.max(min, Math.min(max, Math.floor(n)));
 const isSingleDigit = (s) => s.length === 1 && s >= "0" && s <= "9";
+const segRes = (state, patch, committedValue = null, move = "none", accepted = false) => ({ state: patch ? Object.assign(Object.assign({}, state), patch) : state, committedValue, move, accepted });
 export function createSegmentState(opts) {
     var _a, _b;
     const minimum = (_a = opts.minimum) !== null && _a !== void 0 ? _a : 0;
     const maximum = (_b = opts.maximum) !== null && _b !== void 0 ? _b : 59;
-    const clamped = Math.max(minimum, Math.min(maximum, Math.floor(opts.value)));
     return {
-        value: clamped,
+        value: clampInt(opts.value, minimum, maximum),
         minimum,
         maximum,
         zeroPad: opts.zeroPad !== false,
@@ -18,7 +19,7 @@ export function createSegmentState(opts) {
     };
 }
 export function formatSegmentValue(value, minimum, maximum, zeroPad) {
-    const clamped = Math.max(minimum, Math.min(maximum, Math.floor(value)));
+    const clamped = clampInt(value, minimum, maximum);
     return zeroPad && clamped < 10 ? "0" + clamped : String(clamped);
 }
 export function getSegmentDisplayText(state) {
@@ -32,181 +33,86 @@ export function focusSegment(state, autoAdvanced = false) {
     return Object.assign(Object.assign({}, state), { buffer: state.invalid ? state.buffer : "", justAutoAdvanced: autoAdvanced, freshEntry: !state.invalid });
 }
 export function blurSegment(state) {
-    if (state.buffer.length === 0) {
-        return {
-            state: Object.assign(Object.assign({}, state), { justAutoAdvanced: false, freshEntry: true }),
-            committedValue: null,
-            move: "none",
-            accepted: false,
-        };
-    }
+    if (!state.buffer)
+        return segRes(state, { justAutoAdvanced: false, freshEntry: true });
     const parsed = parseInt(state.buffer, 10);
     if (isFinite(parsed) && parsed >= state.minimum && parsed <= state.maximum) {
-        return {
-            state: Object.assign(Object.assign({}, state), { value: parsed, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }),
-            committedValue: parsed,
-            move: "none",
-            accepted: false,
-        };
+        return segRes(state, { value: parsed, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }, parsed);
     }
-    return {
-        state: Object.assign(Object.assign({}, state), { justAutoAdvanced: false, invalid: true }),
-        committedValue: null,
-        move: "none",
-        accepted: false,
-    };
+    return segRes(state, { justAutoAdvanced: false, invalid: true });
 }
 export function stepSegment(state, delta) {
     const span = state.maximum - state.minimum + 1;
     const next = state.minimum + (((state.value - state.minimum + delta) % span) + span) % span;
-    return {
-        state: Object.assign(Object.assign({}, state), { value: next, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }),
-        committedValue: next,
-        move: "none",
-        accepted: false,
-    };
+    return segRes(state, { value: next, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }, next);
 }
 export function handleSegmentKey(state, key, hasNext, hasPrevious) {
+    const inRange = (n) => n >= state.minimum && n <= state.maximum;
     if (isSingleDigit(key)) {
-        const startFresh = state.freshEntry || state.buffer.length === 0 || state.buffer.length >= 2;
-        if (startFresh) {
+        if (state.freshEntry || state.buffer.length === 0 || state.buffer.length >= 2) {
             const d = parseInt(key, 10);
-            const valid = d >= state.minimum && d <= state.maximum;
-            return {
-                state: Object.assign(Object.assign({}, state), { value: valid ? d : state.value, buffer: key, justAutoAdvanced: false, freshEntry: false, invalid: false }),
-                committedValue: valid ? d : null,
-                move: "none",
-                accepted: false,
-            };
+            const valid = inRange(d);
+            return segRes(state, { value: valid ? d : state.value, buffer: key, justAutoAdvanced: false, freshEntry: false, invalid: false }, valid ? d : null);
         }
         const combinedStr = state.buffer + key;
         const combined = parseInt(combinedStr, 10);
-        if (combined >= state.minimum && combined <= state.maximum) {
-            return {
-                state: Object.assign(Object.assign({}, state), { value: combined, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }),
-                committedValue: combined,
-                move: hasNext ? "next" : "none",
-                accepted: false,
-            };
+        if (inRange(combined)) {
+            return segRes(state, { value: combined, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }, combined, hasNext ? "next" : "none");
         }
         // Invalid 2-digit entry (e.g. 68 in minutes/seconds): flag error, never clamp silently.
-        return {
-            state: Object.assign(Object.assign({}, state), { buffer: combinedStr, justAutoAdvanced: false, freshEntry: false, invalid: true }),
-            committedValue: null,
-            move: "none",
-            accepted: false,
-        };
+        return segRes(state, { buffer: combinedStr, justAutoAdvanced: false, freshEntry: false, invalid: true });
     }
     if (key === ":" || key === "Right") {
-        if (state.justAutoAdvanced) {
-            return {
-                state: Object.assign(Object.assign({}, state), { justAutoAdvanced: false }),
-                committedValue: null,
-                move: "none",
-                accepted: false,
-            };
-        }
-        if (!hasNext) {
-            return { state, committedValue: null, move: "none", accepted: false };
-        }
+        if (state.justAutoAdvanced)
+            return segRes(state, { justAutoAdvanced: false });
+        if (!hasNext)
+            return segRes(state);
         const flushed = blurSegment(state);
-        if (flushed.state.invalid)
-            return flushed;
-        return Object.assign(Object.assign({}, flushed), { move: "next" });
+        return flushed.state.invalid ? flushed : Object.assign(Object.assign({}, flushed), { move: "next" });
     }
     if (key === "Left") {
-        if (!hasPrevious) {
-            return { state, committedValue: null, move: "none", accepted: false };
-        }
+        if (!hasPrevious)
+            return segRes(state);
         const flushed = blurSegment(state);
-        if (flushed.state.invalid)
-            return flushed;
-        return Object.assign(Object.assign({}, flushed), { move: "previous" });
+        return flushed.state.invalid ? flushed : Object.assign(Object.assign({}, flushed), { move: "previous" });
     }
     if (key === "Backspace" || key === "Delete") {
         if (state.buffer.length === 2) {
             const prefix = state.buffer.slice(0, 1);
             const d = parseInt(prefix, 10);
-            const valid = d >= state.minimum && d <= state.maximum;
-            return {
-                state: Object.assign(Object.assign({}, state), { value: valid ? d : state.value, buffer: prefix, justAutoAdvanced: false, freshEntry: false, invalid: false }),
-                committedValue: valid ? d : null,
-                move: "none",
-                accepted: false,
-            };
+            const valid = inRange(d);
+            return segRes(state, { value: valid ? d : state.value, buffer: prefix, justAutoAdvanced: false, freshEntry: false, invalid: false }, valid ? d : null);
         }
-        if (state.buffer.length === 1) {
-            return {
-                state: Object.assign(Object.assign({}, state), { value: state.minimum, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }),
-                committedValue: state.minimum,
-                move: "none",
-                accepted: false,
-            };
+        if (state.buffer.length === 1 || state.value !== state.minimum) {
+            return segRes(state, { value: state.minimum, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }, state.minimum);
         }
-        if (state.value !== state.minimum) {
-            return {
-                state: Object.assign(Object.assign({}, state), { value: state.minimum, buffer: "", justAutoAdvanced: false, freshEntry: true, invalid: false }),
-                committedValue: state.minimum,
-                move: "none",
-                accepted: false,
-            };
-        }
-        return {
-            state: Object.assign(Object.assign({}, state), { justAutoAdvanced: false, freshEntry: true, invalid: false }),
-            committedValue: null,
-            move: hasPrevious ? "previous" : "none",
-            accepted: false,
-        };
+        return segRes(state, { justAutoAdvanced: false, freshEntry: true, invalid: false }, null, hasPrevious ? "previous" : "none");
     }
     if (key === "Enter") {
         const flushed = blurSegment(state);
-        if (flushed.state.invalid)
-            return flushed;
-        return Object.assign(Object.assign({}, flushed), { accepted: true });
+        return flushed.state.invalid ? flushed : Object.assign(Object.assign({}, flushed), { accepted: true });
     }
-    return { state, committedValue: null, move: "none", accepted: false };
+    return segRes(state);
 }
-function toDisplayHour(hour24, use24Hour) {
-    const h = Math.max(0, Math.min(23, Math.floor(hour24)));
-    return use24Hour ? h : (h % 12) || 12;
-}
-function toHour24(displayHour, isPm, use24Hour) {
-    if (use24Hour)
-        return displayHour;
-    const base = displayHour % 12;
-    return isPm ? base + 12 : base;
-}
+const toDisplayHour = (hour24, use24) => {
+    const h = clampInt(hour24, 0, 23);
+    return use24 ? h : (h % 12) || 12;
+};
+const toHour24 = (displayHour, isPm, use24) => use24 ? displayHour : (displayHour % 12) + (isPm ? 12 : 0);
+const hourBounds = (use24) => (use24 ? [0, 23] : [1, 12]);
+const alarmError = (use24, showHour, showMinute) => showHour ? (use24 ? "Hours must be 00–23" : "Hours must be 1–12") : showMinute ? "Minutes must be 00–59" : "";
 export function createAlarmInputState(hour24, minute, use24Hour) {
-    const h = Math.max(0, Math.min(23, Math.floor(hour24)));
-    const m = Math.max(0, Math.min(59, Math.floor(minute)));
+    const h = clampInt(hour24, 0, 23);
+    const m = clampInt(minute, 0, 59);
     return {
-        hour24: h,
-        minute: m,
-        use24Hour,
-        focusedField: "hour",
-        mode: "idle",
-        streamDigits: "",
-        baseDisplayHour: toDisplayHour(h, use24Hour),
-        baseMinute: m,
-        hourBuffer: "",
-        minuteBuffer: "",
-        hourInvalid: false,
-        minuteInvalid: false,
-        justAutoAdvanced: false,
-        freshMinuteEntry: true,
-        freshHourEntry: true,
-        submitAttempted: false,
+        hour24: h, minute: m, use24Hour, focusedField: "hour", mode: "idle", streamDigits: "",
+        baseDisplayHour: toDisplayHour(h, use24Hour), baseMinute: m,
+        hourBuffer: "", minuteBuffer: "", hourInvalid: false, minuteInvalid: false,
+        justAutoAdvanced: false, freshMinuteEntry: true, freshHourEntry: true, submitAttempted: false,
     };
 }
-export function setAlarmInputFormat(state, use24Hour) {
-    if (state.use24Hour === use24Hour)
-        return state;
-    return createAlarmInputState(state.hour24, state.minute, use24Hour);
-}
-export function setAlarmInputPm(state, isPm) {
-    const nextHour24 = (state.hour24 % 12) + (isPm ? 12 : 0);
-    return Object.assign(Object.assign({}, state), { hour24: nextHour24 });
-}
+export const setAlarmInputFormat = (state, use24Hour) => state.use24Hour === use24Hour ? state : createAlarmInputState(state.hour24, state.minute, use24Hour);
+export const setAlarmInputPm = (state, isPm) => (Object.assign(Object.assign({}, state), { hour24: (state.hour24 % 12) + (isPm ? 12 : 0) }));
 export function stepAlarmField(state, field, delta) {
     const nextHour24 = field === "hour" ? (state.hour24 + delta + 24) % 24 : state.hour24;
     const nextMinute = field === "minute" ? (state.minute + delta + 60) % 60 : state.minute;
@@ -214,26 +120,24 @@ export function stepAlarmField(state, field, delta) {
 }
 export function focusAlarmField(state, field) {
     if (state.mode === "stream") {
-        if (field === "minute") {
-            // Transition stream digits (1-2 digits) into Hour, focusing Minute.
-            return transitionStreamToMinute(state, false);
-        }
-        return Object.assign(Object.assign({}, state), { focusedField: "hour" });
+        return field === "minute" ? transitionStreamToMinute(state, false) : Object.assign(Object.assign({}, state), { focusedField: "hour" });
     }
     return Object.assign(Object.assign({}, state), { focusedField: field, justAutoAdvanced: false, freshHourEntry: field === "hour" ? !state.hourInvalid : state.freshHourEntry, freshMinuteEntry: field === "minute" ? !state.minuteInvalid : state.freshMinuteEntry });
 }
 function evaluateStream(state) {
     const d = state.streamDigits;
-    const minH = state.use24Hour ? 0 : 1;
-    const maxH = state.use24Hour ? 23 : 12;
+    const [minH, maxH] = hourBounds(state.use24Hour);
     const isPm = state.hour24 >= 12;
-    if (d.length === 1) {
+    const validH = (n) => n >= minH && n <= maxH;
+    const fmtH1 = (ch) => (state.use24Hour ? "0" + ch : ch);
+    if (d.length <= 2) {
         const h = parseInt(d, 10);
-        const hourValid = h >= minH && h <= maxH;
-        // In 12h mode, "0" is a valid prefix of "01".."09"
-        const isPrefixValid = hourValid || (!state.use24Hour && h === 0);
+        const hourValid = validH(h);
+        const isPrefixValid = hourValid || (d.length === 1
+            ? !state.use24Hour && h === 0
+            : validH(parseInt(d[0], 10)) && parseInt(d[1], 10) <= 5);
         return {
-            hourText: state.use24Hour ? "0" + d : d,
+            hourText: d.length === 1 ? fmtH1(d) : d,
             minuteText: pad2(state.baseMinute),
             hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24,
             minute: state.baseMinute,
@@ -242,68 +146,24 @@ function evaluateStream(state) {
             isPrefixValid,
         };
     }
-    if (d.length === 2) {
-        const h = parseInt(d, 10);
-        const hourValid = h >= minH && h <= maxH;
-        // Could still be a valid prefix of 3-digit H:MM (e.g. "24" -> "245", "13" in 12h -> "130")
-        const first = parseInt(d[0], 10);
-        const second = parseInt(d[1], 10);
-        const canBeHmmPrefix = first >= minH && first <= maxH && second <= 5;
-        return {
-            hourText: d,
-            minuteText: pad2(state.baseMinute),
-            hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24,
-            minute: state.baseMinute,
-            hourValid,
-            minuteValid: true,
-            isPrefixValid: hourValid || canBeHmmPrefix,
-        };
-    }
     if (d.length === 3) {
         const h = parseInt(d[0], 10);
         const m = parseInt(d.slice(1), 10);
-        const hourValid = h >= minH && h <= maxH;
+        const hourValid = validH(h);
         const minuteValid = m >= 0 && m <= 59;
-        // Could still be a valid prefix of 4-digit HH:MM (e.g. "073" -> "0730", "124" -> "1245")
+        if (hourValid && minuteValid) {
+            return { hourText: fmtH1(d[0]), minuteText: d.slice(1), hour24: toHour24(h, isPm, state.use24Hour), minute: m, hourValid: true, minuteValid: true, isPrefixValid: true };
+        }
         const hh = parseInt(d.slice(0, 2), 10);
         const mTens = parseInt(d[2], 10);
-        const canBeHhmmPrefix = hh >= minH && hh <= maxH && mTens <= 5;
-        if (hourValid && minuteValid) {
-            return {
-                hourText: state.use24Hour ? "0" + d[0] : d[0],
-                minuteText: d.slice(1),
-                hour24: toHour24(h, isPm, state.use24Hour),
-                minute: m,
-                hourValid: true,
-                minuteValid: true,
-                isPrefixValid: true,
-            };
+        if (validH(hh) && mTens <= 5) {
+            return { hourText: d.slice(0, 2), minuteText: "0" + d[2], hour24: toHour24(hh, isPm, state.use24Hour), minute: mTens, hourValid: false, minuteValid: false, isPrefixValid: true };
         }
-        if (canBeHhmmPrefix) {
-            return {
-                hourText: d.slice(0, 2),
-                minuteText: "0" + d[2],
-                hour24: toHour24(hh, isPm, state.use24Hour),
-                minute: mTens,
-                hourValid: false,
-                minuteValid: false,
-                isPrefixValid: true,
-            };
-        }
-        return {
-            hourText: state.use24Hour ? "0" + d[0] : d[0],
-            minuteText: d.slice(1),
-            hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24,
-            minute: state.minute,
-            hourValid,
-            minuteValid,
-            isPrefixValid: false,
-        };
+        return { hourText: fmtH1(d[0]), minuteText: d.slice(1), hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24, minute: state.minute, hourValid, minuteValid, isPrefixValid: false };
     }
-    // 4 digits: HH:MM
     const h = parseInt(d.slice(0, 2), 10);
     const m = parseInt(d.slice(2, 4), 10);
-    const hourValid = h >= minH && h <= maxH;
+    const hourValid = validH(h);
     const minuteValid = m >= 0 && m <= 59;
     return {
         hourText: state.use24Hour ? d.slice(0, 2) : (hourValid ? String(h) : d.slice(0, 2)),
@@ -317,20 +177,25 @@ function evaluateStream(state) {
 }
 function transitionStreamToMinute(state, autoAdvanced) {
     const d = state.streamDigits;
-    const minH = state.use24Hour ? 0 : 1;
-    const maxH = state.use24Hour ? 23 : 12;
-    const isPm = state.hour24 >= 12;
+    const [minH, maxH] = hourBounds(state.use24Hour);
     if (d.length === 1 || d.length === 2) {
         const h = parseInt(d, 10);
         const hourValid = h >= minH && h <= maxH;
-        return Object.assign(Object.assign({}, state), { mode: "segment", streamDigits: "", focusedField: "minute", hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24, hourBuffer: hourValid ? "" : d, hourInvalid: !hourValid, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: autoAdvanced, freshMinuteEntry: true, freshHourEntry: hourValid });
+        return Object.assign(Object.assign({}, state), { mode: "segment", streamDigits: "", focusedField: "minute", hour24: hourValid ? toHour24(h, state.hour24 >= 12, state.use24Hour) : state.hour24, hourBuffer: hourValid ? "" : d, hourInvalid: !hourValid, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: autoAdvanced, freshMinuteEntry: true, freshHourEntry: hourValid });
     }
-    const evalRes = evaluateStream(state);
-    return Object.assign(Object.assign({}, state), { mode: "segment", streamDigits: "", focusedField: "minute", hour24: evalRes.hour24, minute: evalRes.minute, hourBuffer: evalRes.hourValid ? "" : evalRes.hourText, minuteBuffer: evalRes.minuteValid ? "" : evalRes.minuteText, hourInvalid: !evalRes.hourValid, minuteInvalid: !evalRes.minuteValid, justAutoAdvanced: autoAdvanced, freshMinuteEntry: evalRes.minuteValid, freshHourEntry: evalRes.hourValid });
+    const ev = evaluateStream(state);
+    return Object.assign(Object.assign({}, state), { mode: "segment", streamDigits: "", focusedField: "minute", hour24: ev.hour24, minute: ev.minute, hourBuffer: ev.hourValid ? "" : ev.hourText, minuteBuffer: ev.minuteValid ? "" : ev.minuteText, hourInvalid: !ev.hourValid, minuteInvalid: !ev.minuteValid, justAutoAdvanced: autoAdvanced, freshMinuteEntry: ev.minuteValid, freshHourEntry: ev.hourValid });
+}
+function resolveBuffer(buf, min, max, zeroPad, fallbackText, invalidFlag) {
+    if (!buf)
+        return { text: fallbackText, valid: !invalidFlag, parsed: null };
+    const n = parseInt(buf, 10);
+    const valid = n >= min && n <= max;
+    const text = buf.length === 1 && zeroPad ? "0" + buf : buf;
+    return { text, valid, parsed: valid ? n : null };
 }
 export function getAlarmInputView(state) {
-    const minH = state.use24Hour ? 0 : 1;
-    const maxH = state.use24Hour ? 23 : 12;
+    const [minH, maxH] = hourBounds(state.use24Hour);
     const isPm = state.hour24 >= 12;
     if (state.mode === "stream" && state.streamDigits.length > 0) {
         const ev = evaluateStream(state);
@@ -338,266 +203,129 @@ export function getAlarmInputView(state) {
         const showErr = !valid && (!ev.isPrefixValid || state.submitAttempted);
         const showHourError = showErr && !ev.hourValid;
         const showMinuteError = showErr && !ev.minuteValid;
-        let errorMessage = "";
-        if (showHourError)
-            errorMessage = state.use24Hour ? "Hours must be 00–23" : "Hours must be 1–12";
-        else if (showMinuteError)
-            errorMessage = "Minutes must be 00–59";
         return {
-            hourText: ev.hourText,
-            minuteText: ev.minuteText,
-            hour24: ev.hour24,
-            minute: ev.minute,
-            isPm,
-            valid,
-            hourInvalid: !ev.hourValid,
-            minuteInvalid: !ev.minuteValid,
-            showHourError,
-            showMinuteError,
-            errorMessage,
+            hourText: ev.hourText, minuteText: ev.minuteText, hour24: ev.hour24, minute: ev.minute, isPm, valid,
+            hourInvalid: !ev.hourValid, minuteInvalid: !ev.minuteValid, showHourError, showMinuteError,
+            errorMessage: alarmError(state.use24Hour, showHourError, showMinuteError),
         };
     }
-    let hourText = state.use24Hour ? pad2(state.hour24) : String(toDisplayHour(state.hour24, false));
-    let hourValid = !state.hourInvalid;
-    let hour24 = state.hour24;
-    if (state.hourBuffer.length === 2) {
-        hourText = state.hourBuffer;
-        const h = parseInt(state.hourBuffer, 10);
-        hourValid = h >= minH && h <= maxH;
-        if (hourValid)
-            hour24 = toHour24(h, isPm, state.use24Hour);
-    }
-    else if (state.hourBuffer.length === 1) {
-        hourText = state.use24Hour ? "0" + state.hourBuffer : state.hourBuffer;
-        const h = parseInt(state.hourBuffer, 10);
-        hourValid = h >= minH && h <= maxH;
-        if (hourValid)
-            hour24 = toHour24(h, isPm, state.use24Hour);
-    }
-    let minuteText = pad2(state.minute);
-    let minuteValid = !state.minuteInvalid;
-    let minute = state.minute;
-    if (state.minuteBuffer.length === 2) {
-        minuteText = state.minuteBuffer;
-        const m = parseInt(state.minuteBuffer, 10);
-        minuteValid = m >= 0 && m <= 59;
-        if (minuteValid)
-            minute = m;
-    }
-    else if (state.minuteBuffer.length === 1) {
-        minuteText = "0" + state.minuteBuffer;
-        const m = parseInt(state.minuteBuffer, 10);
-        minuteValid = m >= 0 && m <= 59;
-        if (minuteValid)
-            minute = m;
-    }
-    const showHourError = !hourValid && (state.hourInvalid || state.submitAttempted || state.hourBuffer.length === 2);
-    const showMinuteError = !minuteValid && (state.minuteInvalid || state.submitAttempted || state.minuteBuffer.length === 2);
-    let errorMessage = "";
-    if (showHourError)
-        errorMessage = state.use24Hour ? "Hours must be 00–23" : "Hours must be 1–12";
-    else if (showMinuteError)
-        errorMessage = "Minutes must be 00–59";
+    const hFallback = state.use24Hour ? pad2(state.hour24) : String(toDisplayHour(state.hour24, false));
+    const h = resolveBuffer(state.hourBuffer, minH, maxH, state.use24Hour, hFallback, state.hourInvalid);
+    const m = resolveBuffer(state.minuteBuffer, 0, 59, true, pad2(state.minute), state.minuteInvalid);
+    const showHourError = !h.valid && (state.hourInvalid || state.submitAttempted || state.hourBuffer.length === 2);
+    const showMinuteError = !m.valid && (state.minuteInvalid || state.submitAttempted || state.minuteBuffer.length === 2);
     return {
-        hourText,
-        minuteText,
-        hour24,
-        minute,
-        isPm,
-        valid: hourValid && minuteValid,
-        hourInvalid: !hourValid,
-        minuteInvalid: !minuteValid,
-        showHourError,
-        showMinuteError,
-        errorMessage,
+        hourText: h.text, minuteText: m.text,
+        hour24: h.parsed !== null ? toHour24(h.parsed, isPm, state.use24Hour) : state.hour24,
+        minute: m.parsed !== null ? m.parsed : state.minute,
+        isPm, valid: h.valid && m.valid, hourInvalid: !h.valid, minuteInvalid: !m.valid,
+        showHourError, showMinuteError, errorMessage: alarmError(state.use24Hour, showHourError, showMinuteError),
     };
 }
 export function handleAlarmKey(state, key) {
-    const minH = state.use24Hour ? 0 : 1;
-    const maxH = state.use24Hour ? 23 : 12;
+    const [minH, maxH] = hourBounds(state.use24Hour);
     const isPm = state.hour24 >= 12;
+    const stay = (patch, accepted = false) => ({ state: patch ? Object.assign(Object.assign({}, state), patch) : state, accepted });
     if (isSingleDigit(key)) {
-        // Starting from Hour (idle or fresh hour or active stream): accumulate continuous HMM/HHMM stream.
+        // Starting from Hour (idle, active stream, or fresh hour): accumulate continuous HMM/HHMM stream.
         if (state.focusedField === "hour" && (state.mode === "idle" || state.mode === "stream" || state.freshHourEntry)) {
             const baseDisplayHour = state.mode === "stream" ? state.baseDisplayHour : toDisplayHour(state.hour24, state.use24Hour);
             const baseMinute = state.mode === "stream" ? state.baseMinute : state.minute;
             const nextDigits = (state.mode === "stream" ? state.streamDigits : "") + key;
             if (nextDigits.length < 4) {
-                const next = Object.assign(Object.assign({}, state), { mode: "stream", focusedField: "hour", streamDigits: nextDigits, baseDisplayHour,
-                    baseMinute, hourBuffer: "", minuteBuffer: "", hourInvalid: false, minuteInvalid: false, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false });
+                const next = Object.assign(Object.assign({}, state), { mode: "stream", focusedField: "hour", streamDigits: nextDigits, baseDisplayHour, baseMinute, hourBuffer: "", minuteBuffer: "", hourInvalid: false, minuteInvalid: false, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false });
                 const ev = evaluateStream(next);
-                return {
-                    state: Object.assign(Object.assign({}, next), { hour24: ev.hourValid ? ev.hour24 : next.hour24, minute: ev.minuteValid ? ev.minute : next.minute }),
-                    accepted: false,
-                };
+                return stay(Object.assign(Object.assign({}, next), { hour24: ev.hourValid ? ev.hour24 : next.hour24, minute: ev.minuteValid ? ev.minute : next.minute }));
             }
-            // 4th digit completes HH:MM.
-            const completedStream = Object.assign(Object.assign({}, state), { mode: "stream", streamDigits: nextDigits.slice(0, 4), baseDisplayHour,
-                baseMinute, submitAttempted: false });
-            const ev = evaluateStream(completedStream);
-            if (ev.hourValid && ev.minuteValid) {
-                return {
-                    state: Object.assign(Object.assign({}, completedStream), { mode: "segment", streamDigits: "", focusedField: "minute", hour24: ev.hour24, minute: ev.minute, hourBuffer: "", minuteBuffer: "", hourInvalid: false, minuteInvalid: false, justAutoAdvanced: true, freshMinuteEntry: true, freshHourEntry: true }),
-                    accepted: false,
-                };
-            }
-            // Invalid 4-digit time (e.g. 0768 or 2500 or 1300 in 12h): stay visibly invalid!
-            return {
-                state: Object.assign(Object.assign({}, completedStream), { mode: "segment", streamDigits: "", focusedField: !ev.hourValid ? "hour" : "minute", hour24: ev.hour24, minute: ev.minute, hourBuffer: ev.hourValid ? "" : ev.hourText, minuteBuffer: ev.minuteValid ? "" : ev.minuteText, hourInvalid: !ev.hourValid, minuteInvalid: !ev.minuteValid, justAutoAdvanced: false, freshMinuteEntry: ev.minuteValid, freshHourEntry: ev.hourValid }),
-                accepted: false,
-            };
+            const completed = Object.assign(Object.assign({}, state), { mode: "stream", streamDigits: nextDigits.slice(0, 4), baseDisplayHour, baseMinute, submitAttempted: false });
+            const ev = evaluateStream(completed);
+            const bothValid = ev.hourValid && ev.minuteValid;
+            return stay(Object.assign(Object.assign({}, completed), { mode: "segment", streamDigits: "", focusedField: bothValid ? "minute" : (!ev.hourValid ? "hour" : "minute"), hour24: ev.hour24, minute: ev.minute, hourBuffer: ev.hourValid ? "" : ev.hourText, minuteBuffer: ev.minuteValid ? "" : ev.minuteText, hourInvalid: !ev.hourValid, minuteInvalid: !ev.minuteValid, justAutoAdvanced: bothValid, freshMinuteEntry: ev.minuteValid, freshHourEntry: ev.hourValid }));
         }
-        // Explicit segment editing on Hour (e.g., returned via Left or editing an invalid hour buffer)
-        if (state.focusedField === "hour") {
-            const startFresh = state.freshHourEntry || state.hourBuffer.length === 0 || state.hourBuffer.length >= 2;
-            if (startFresh) {
-                const d = parseInt(key, 10);
-                const valid = d >= minH && d <= maxH;
-                return {
-                    state: Object.assign(Object.assign({}, state), { mode: "segment", hour24: valid ? toHour24(d, isPm, state.use24Hour) : state.hour24, hourBuffer: key, hourInvalid: false, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false }),
-                    accepted: false,
-                };
-            }
-            const combinedStr = state.hourBuffer + key;
-            const combined = parseInt(combinedStr, 10);
-            if (combined >= minH && combined <= maxH) {
-                return {
-                    state: Object.assign(Object.assign({}, state), { mode: "segment", focusedField: "minute", hour24: toHour24(combined, isPm, state.use24Hour), hourBuffer: "", hourInvalid: false, justAutoAdvanced: true, freshHourEntry: true, freshMinuteEntry: !state.minuteInvalid, submitAttempted: false }),
-                    accepted: false,
-                };
-            }
-            return {
-                state: Object.assign(Object.assign({}, state), { mode: "segment", hourBuffer: combinedStr, hourInvalid: true, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false }),
-                accepted: false,
-            };
-        }
-        // Explicit segment editing on Minute
-        const startFresh = state.freshMinuteEntry || state.minuteBuffer.length === 0 || state.minuteBuffer.length >= 2;
+        // Explicit segment editing on Hour or Minute.
+        const onHour = state.focusedField === "hour";
+        const buf = onHour ? state.hourBuffer : state.minuteBuffer;
+        const fresh = onHour ? state.freshHourEntry : state.freshMinuteEntry;
+        const [min, max] = onHour ? [minH, maxH] : [0, 59];
+        const startFresh = fresh || buf.length === 0 || buf.length >= 2;
+        const nextStr = startFresh ? key : buf + key;
+        const n = parseInt(nextStr, 10);
+        const valid = n >= min && n <= max;
         if (startFresh) {
-            const d = parseInt(key, 10);
-            return {
-                state: Object.assign(Object.assign({}, state), { mode: "segment", minute: d, minuteBuffer: key, minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false }),
-                accepted: false,
-            };
+            return stay(onHour
+                ? { mode: "segment", hour24: valid ? toHour24(n, isPm, state.use24Hour) : state.hour24, hourBuffer: key, hourInvalid: false, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false }
+                : { mode: "segment", minute: n, minuteBuffer: key, minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false });
         }
-        const combinedStr = state.minuteBuffer + key;
-        const combined = parseInt(combinedStr, 10);
-        if (combined >= 0 && combined <= 59) {
-            return {
-                state: Object.assign(Object.assign({}, state), { mode: "segment", minute: combined, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, submitAttempted: false }),
-                accepted: false,
-            };
+        if (valid) {
+            return stay(onHour
+                ? { mode: "segment", focusedField: "minute", hour24: toHour24(n, isPm, state.use24Hour), hourBuffer: "", hourInvalid: false, justAutoAdvanced: true, freshHourEntry: true, freshMinuteEntry: !state.minuteInvalid, submitAttempted: false }
+                : { mode: "segment", minute: n, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, submitAttempted: false });
         }
-        return {
-            state: Object.assign(Object.assign({}, state), { mode: "segment", minuteBuffer: combinedStr, minuteInvalid: true, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false }),
-            accepted: false,
-        };
+        return stay(onHour
+            ? { mode: "segment", hourBuffer: nextStr, hourInvalid: true, justAutoAdvanced: false, freshHourEntry: false, submitAttempted: false }
+            : { mode: "segment", minuteBuffer: nextStr, minuteInvalid: true, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false });
     }
     if (key === ":" || key === "Right") {
-        if (state.justAutoAdvanced && state.focusedField === "minute") {
-            return { state: Object.assign(Object.assign({}, state), { justAutoAdvanced: false }), accepted: false };
-        }
-        if (state.mode === "stream") {
+        if (state.justAutoAdvanced && state.focusedField === "minute")
+            return stay({ justAutoAdvanced: false });
+        if (state.mode === "stream")
             return { state: transitionStreamToMinute(state, false), accepted: false };
-        }
-        if (state.focusedField === "hour") {
-            if (state.hourBuffer.length > 0) {
-                const h = parseInt(state.hourBuffer, 10);
-                const hourValid = h >= minH && h <= maxH;
-                return {
-                    state: Object.assign(Object.assign({}, state), { mode: "segment", focusedField: "minute", hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24, hourBuffer: hourValid ? "" : state.hourBuffer, hourInvalid: !hourValid, justAutoAdvanced: false, freshHourEntry: hourValid, freshMinuteEntry: !state.minuteInvalid }),
-                    accepted: false,
-                };
-            }
-            return {
-                state: Object.assign(Object.assign({}, state), { mode: "segment", focusedField: "minute", justAutoAdvanced: false, freshMinuteEntry: !state.minuteInvalid }),
-                accepted: false,
-            };
-        }
-        return { state, accepted: false };
+        if (state.focusedField !== "hour")
+            return stay();
+        if (!state.hourBuffer)
+            return stay({ mode: "segment", focusedField: "minute", justAutoAdvanced: false, freshMinuteEntry: !state.minuteInvalid });
+        const h = parseInt(state.hourBuffer, 10);
+        const hourValid = h >= minH && h <= maxH;
+        return stay({
+            mode: "segment", focusedField: "minute",
+            hour24: hourValid ? toHour24(h, isPm, state.use24Hour) : state.hour24,
+            hourBuffer: hourValid ? "" : state.hourBuffer, hourInvalid: !hourValid,
+            justAutoAdvanced: false, freshHourEntry: hourValid, freshMinuteEntry: !state.minuteInvalid,
+        });
     }
     if (key === "Left") {
-        if (state.focusedField === "minute") {
-            if (state.minuteBuffer.length > 0) {
-                const m = parseInt(state.minuteBuffer, 10);
-                if (!(m >= 0 && m <= 59)) {
-                    return { state: Object.assign(Object.assign({}, state), { minuteInvalid: true, submitAttempted: true }), accepted: false };
-                }
-                return {
-                    state: Object.assign(Object.assign({}, state), { mode: "segment", focusedField: "hour", minute: m, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, freshHourEntry: !state.hourInvalid }),
-                    accepted: false,
-                };
-            }
-            if (state.minuteInvalid)
-                return { state, accepted: false };
-            return {
-                state: Object.assign(Object.assign({}, state), { mode: "segment", focusedField: "hour", justAutoAdvanced: false, freshHourEntry: !state.hourInvalid }),
-                accepted: false,
-            };
+        if (state.focusedField !== "minute")
+            return stay();
+        if (state.minuteBuffer) {
+            const m = parseInt(state.minuteBuffer, 10);
+            if (!(m >= 0 && m <= 59))
+                return stay({ minuteInvalid: true, submitAttempted: true });
+            return stay({ mode: "segment", focusedField: "hour", minute: m, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, freshHourEntry: !state.hourInvalid });
         }
-        return { state, accepted: false };
+        return state.minuteInvalid ? stay() : stay({ mode: "segment", focusedField: "hour", justAutoAdvanced: false, freshHourEntry: !state.hourInvalid });
     }
     if (key === "Backspace" || key === "Delete") {
         if (state.mode === "stream") {
             const nextDigits = state.streamDigits.slice(0, -1);
-            if (nextDigits.length === 0) {
-                return {
-                    state: Object.assign(Object.assign({}, createAlarmInputState(toHour24(state.baseDisplayHour, isPm, state.use24Hour), state.baseMinute, state.use24Hour)), { focusedField: "hour" }),
-                    accepted: false,
-                };
+            if (!nextDigits) {
+                return stay(Object.assign(Object.assign({}, createAlarmInputState(toHour24(state.baseDisplayHour, isPm, state.use24Hour), state.baseMinute, state.use24Hour)), { focusedField: "hour" }));
             }
             const next = Object.assign(Object.assign({}, state), { streamDigits: nextDigits, submitAttempted: false });
             const ev = evaluateStream(next);
-            return {
-                state: Object.assign(Object.assign({}, next), { hour24: ev.hourValid ? ev.hour24 : next.hour24, minute: ev.minuteValid ? ev.minute : next.minute }),
-                accepted: false,
-            };
+            return stay(Object.assign(Object.assign({}, next), { hour24: ev.hourValid ? ev.hour24 : next.hour24, minute: ev.minuteValid ? ev.minute : next.minute }));
         }
         if (state.focusedField === "minute") {
             if (state.minuteBuffer.length === 2) {
                 const prefix = state.minuteBuffer.slice(0, 1);
-                const m = parseInt(prefix, 10);
-                return {
-                    state: Object.assign(Object.assign({}, state), { minute: m, minuteBuffer: prefix, minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false }),
-                    accepted: false,
-                };
+                return stay({ minute: parseInt(prefix, 10), minuteBuffer: prefix, minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: false, submitAttempted: false });
             }
             if (state.minuteBuffer.length === 1 || state.minute !== 0) {
-                return {
-                    state: Object.assign(Object.assign({}, state), { minute: 0, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, submitAttempted: false }),
-                    accepted: false,
-                };
+                return stay({ minute: 0, minuteBuffer: "", minuteInvalid: false, justAutoAdvanced: false, freshMinuteEntry: true, submitAttempted: false });
             }
-            return {
-                state: Object.assign(Object.assign({}, state), { focusedField: "hour", justAutoAdvanced: false, freshHourEntry: !state.hourInvalid, submitAttempted: false }),
-                accepted: false,
-            };
+            return stay({ focusedField: "hour", justAutoAdvanced: false, freshHourEntry: !state.hourInvalid, submitAttempted: false });
         }
-        // Backspace on Hour in segment/idle mode
         if (state.hourBuffer.length === 2) {
             const prefix = state.hourBuffer.slice(0, 1);
             const h = parseInt(prefix, 10);
-            const valid = h >= minH && h <= maxH;
-            return {
-                state: Object.assign(Object.assign({}, state), { hour24: valid ? toHour24(h, isPm, state.use24Hour) : state.hour24, hourBuffer: prefix, hourInvalid: false, freshHourEntry: false, submitAttempted: false }),
-                accepted: false,
-            };
+            return stay({ hour24: h >= minH && h <= maxH ? toHour24(h, isPm, state.use24Hour) : state.hour24, hourBuffer: prefix, hourInvalid: false, freshHourEntry: false, submitAttempted: false });
         }
-        const resetHour24 = toHour24(minH, isPm, state.use24Hour);
-        return {
-            state: Object.assign(Object.assign({}, state), { mode: "segment", hour24: resetHour24, hourBuffer: "", hourInvalid: false, freshHourEntry: true, submitAttempted: false }),
-            accepted: false,
-        };
+        return stay({ mode: "segment", hour24: toHour24(minH, isPm, state.use24Hour), hourBuffer: "", hourInvalid: false, freshHourEntry: true, submitAttempted: false });
     }
     if (key === "Enter") {
         const view = getAlarmInputView(Object.assign(Object.assign({}, state), { submitAttempted: true }));
-        if (!view.valid) {
-            return { state: Object.assign(Object.assign({}, state), { submitAttempted: true }), accepted: false };
-        }
-        return {
-            state: Object.assign(Object.assign({}, createAlarmInputState(view.hour24, view.minute, state.use24Hour)), { focusedField: state.focusedField }),
-            accepted: true,
-        };
+        if (!view.valid)
+            return stay({ submitAttempted: true });
+        return stay(Object.assign(Object.assign({}, createAlarmInputState(view.hour24, view.minute, state.use24Hour)), { focusedField: state.focusedField }), true);
     }
-    return { state, accepted: false };
+    return stay();
 }

@@ -19,7 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/shell" "$tmp/shell/Clock"
 cp -R "$source_dir/." "$tmp/shell/"
 chmod -R u+w "$tmp/shell"
-cp -R ./*.qml engine views components "$tmp/shell/Clock/"
+cp -R ./*.qml data engine views components "$tmp/shell/Clock/"
 cp tests/surfaces/shell.qml "$tmp/shell/"
 cd "$tmp"
 if [[ $compositor == sway ]]; then
@@ -50,5 +50,5 @@ else
         bash -ec 'CLOCK_TEST_DIR="$PWD/shell/Clock" WAYLAND_DISPLAY=gamescope-0 qs -p "$PWD/shell/shell.qml"' \
         >log 2>&1 || { cat log; exit 1; }
 fi
-if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView|ClockDashCard|ClockBarWidget|ClockSettings).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
+if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView|ClockDashCard|ClockBarWidget|ClockLauncher|ClockSettings).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
 grep 'SURFACES PASS' log || { cat log; exit 1; }

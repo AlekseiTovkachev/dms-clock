@@ -1,48 +1,27 @@
-import { findCityCoordinates } from "./worldClock.mjs";
+import { coordinatesForCity } from "./worldClock.mjs";
 export const WEATHER_TTL_MS = 900000;
 export const WEATHER_RETRY_COOLDOWN_MS = 60000;
+const asObj = (v) => (v && typeof v === "object" ? v : null);
 export function parseWeatherResponse(response, nowMs) {
-    if (!response || typeof response !== "object")
+    var _a, _b;
+    const resp = asObj(response);
+    if (!resp || resp["error"])
         return null;
-    const resp = response;
-    if (resp["error"])
-        return null;
-    const result = resp["result"];
-    if (!result || typeof result !== "object")
-        return null;
-    const forecast = result["forecast"];
-    if (!forecast || typeof forecast !== "object")
-        return null;
-    const cur = forecast["current"];
-    if (!cur || typeof cur !== "object")
-        return null;
-    const current = cur;
-    const temp = current["temperature_2m"];
+    const current = asObj((_b = asObj((_a = asObj(resp["result"])) === null || _a === void 0 ? void 0 : _a["forecast"])) === null || _b === void 0 ? void 0 : _b["current"]);
+    const temp = current === null || current === void 0 ? void 0 : current["temperature_2m"];
     if (typeof temp !== "number" || !isFinite(temp))
         return null;
-    const code = current["weather_code"];
-    const isDay = current["is_day"];
-    return {
-        tempC: Math.round(temp),
-        wCode: typeof code === "number" && isFinite(code) ? code : 0,
-        isDay: isDay != null ? Boolean(isDay) : true,
-        fetchedAtMs: nowMs,
-    };
+    const code = current["weather_code"], isDay = current["is_day"];
+    return { tempC: Math.round(temp), wCode: typeof code === "number" && isFinite(code) ? code : 0, isDay: isDay != null ? Boolean(isDay) : true, fetchedAtMs: nowMs };
 }
 export function createWorldClockWeatherCoordinator(transport, onCacheChange, options) {
     var _a, _b;
-    const ttlMs = (_a = options === null || options === void 0 ? void 0 : options.ttlMs) !== null && _a !== void 0 ? _a : WEATHER_TTL_MS;
-    const retryCooldownMs = (_b = options === null || options === void 0 ? void 0 : options.retryCooldownMs) !== null && _b !== void 0 ? _b : WEATHER_RETRY_COOLDOWN_MS;
+    const ttlMs = (_a = options === null || options === void 0 ? void 0 : options.ttlMs) !== null && _a !== void 0 ? _a : WEATHER_TTL_MS, retryCooldownMs = (_b = options === null || options === void 0 ? void 0 : options.retryCooldownMs) !== null && _b !== void 0 ? _b : WEATHER_RETRY_COOLDOWN_MS;
     const now = () => (transport.nowMs ? transport.nowMs() : Date.now());
-    let cache = {};
-    let failedUntil = {};
+    let cache = {}, failedUntil = {};
     let queue = [];
-    let activeRequestId = null;
-    let activeCityId = null;
-    let serial = 0;
-    const emitCache = () => {
-        onCacheChange(Object.assign({}, cache));
-    };
+    let activeRequestId = null, activeCityId = null, serial = 0;
+    const emitCache = () => onCacheChange(Object.assign({}, cache));
     const cancel = () => {
         serial += 1;
         queue = [];
@@ -65,27 +44,25 @@ export function createWorldClockWeatherCoordinator(transport, onCacheChange, opt
             if (!item)
                 break;
             const token = ++serial;
-            let settledSynchronously = false;
+            let settledSync = false;
             activeCityId = item.id;
             const reqId = transport.sendRequest({ latitude: item.lat, longitude: item.lon, providers: transport.getProviders() }, (response) => {
                 if (token !== serial)
                     return;
-                settledSynchronously = true;
+                settledSync = true;
                 activeRequestId = null;
                 activeCityId = null;
-                const ts = now();
-                const entry = parseWeatherResponse(response, ts);
+                const ts = now(), entry = parseWeatherResponse(response, ts);
                 if (entry) {
                     delete failedUntil[item.id];
                     cache = Object.assign(Object.assign({}, cache), { [item.id]: entry });
                     emitCache();
                 }
-                else if (retryCooldownMs > 0) {
+                else if (retryCooldownMs > 0)
                     failedUntil[item.id] = ts + retryCooldownMs;
-                }
                 drain();
             });
-            if (!settledSynchronously) {
+            if (!settledSync) {
                 activeRequestId = reqId !== null && reqId !== void 0 ? reqId : null;
                 if (activeRequestId === null) {
                     activeCityId = null;
@@ -98,13 +75,11 @@ export function createWorldClockWeatherCoordinator(transport, onCacheChange, opt
     const syncCities = (cities, force = false) => {
         const list = Array.isArray(cities) ? cities : [];
         const activeIds = new Set(list.map((c) => c === null || c === void 0 ? void 0 : c.id).filter((id) => typeof id === "string" && id.length > 0));
-        // Always prune removed cities from cache & queue
         const nextCache = {};
         let pruned = false;
         for (const key of Object.keys(cache)) {
-            const entry = cache[key];
-            if (entry && activeIds.has(key))
-                nextCache[key] = entry;
+            if (cache[key] && activeIds.has(key))
+                nextCache[key] = cache[key];
             else
                 pruned = true;
         }
@@ -112,10 +87,9 @@ export function createWorldClockWeatherCoordinator(transport, onCacheChange, opt
             cache = nextCache;
             emitCache();
         }
-        for (const key of Object.keys(failedUntil)) {
+        for (const key of Object.keys(failedUntil))
             if (!activeIds.has(key))
                 delete failedUntil[key];
-        }
         queue = queue.filter((q) => activeIds.has(q.id));
         if (!transport.canFetch())
             return;
@@ -123,20 +97,17 @@ export function createWorldClockWeatherCoordinator(transport, onCacheChange, opt
             failedUntil = {};
             cancel();
         }
-        const ts = now();
-        const queued = new Set(queue.map((item) => item.id));
+        const ts = now(), queued = new Set(queue.map((i) => i.id));
         if (activeCityId)
             queued.add(activeCityId);
         for (const city of list) {
             if (!(city === null || city === void 0 ? void 0 : city.id) || queued.has(city.id))
                 continue;
-            const cached = cache[city.id];
-            if (!force && cached && ts - cached.fetchedAtMs < ttlMs)
+            if (!force && cache[city.id] && ts - cache[city.id].fetchedAtMs < ttlMs)
                 continue;
-            const backoffUntil = failedUntil[city.id];
-            if (!force && backoffUntil !== undefined && ts < backoffUntil)
+            if (!force && failedUntil[city.id] !== undefined && ts < failedUntil[city.id])
                 continue;
-            const coords = findCityCoordinates(city.id, city.iana);
+            const coords = coordinatesForCity(city);
             if (!coords)
                 continue;
             queue.push({ id: city.id, lat: coords.lat, lon: coords.lon });
@@ -155,10 +126,5 @@ export function createWorldClockWeatherCoordinator(transport, onCacheChange, opt
         if (refetch)
             syncCities(cities, true);
     };
-    return {
-        syncCities,
-        invalidate,
-        cancel,
-        getCache: () => (Object.assign({}, cache)),
-    };
+    return { syncCities, invalidate, cancel, getCache: () => (Object.assign({}, cache)) };
 }

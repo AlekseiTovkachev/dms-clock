@@ -1,25 +1,14 @@
 const VALID_ACTIONS = ["dismiss", "addMinute", "snooze"];
 export function buildDmsNotifyCommand(dmsBin, effect) {
-    const actions = Array.isArray(effect.actions) ? effect.actions : [];
-    const cmd = [
-        dmsBin || "dms",
-        "notify",
-        "-a", "DMS Clock",
-        "-i", effect.icon || "alarm",
-        "-u", effect.urgency || "normal",
-        "-t", effect.transient ? "-1" : "0",
-        "-p",
-    ];
-    for (const act of actions) {
-        if (act && act.id && act.label)
+    const cmd = [dmsBin || "dms", "notify", "-a", "DMS Clock", "-i", effect.icon || "alarm", "-u", effect.urgency || "normal", "-t", effect.transient ? "-1" : "0", "-p"];
+    for (const act of (Array.isArray(effect.actions) ? effect.actions : [])) {
+        if ((act === null || act === void 0 ? void 0 : act.id) && act.label)
             cmd.push("-A", `${act.id}=${act.label}`);
     }
     cmd.push("--", effect.title || "DMS Clock", effect.body || "");
     return cmd;
 }
-export function buildDmsDismissCommand(dmsBin, notifId) {
-    return [dmsBin || "dms", "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""];
-}
+export const buildDmsDismissCommand = (dmsBin, notifId) => [dmsBin || "dms", "notify", "-r", String(notifId), "-t", "1", "-e", "-a", "DMS Clock", "--", "Dismissed", ""];
 export function createNotificationCoordinator(host) {
     let active = {};
     const dismiss = (alertId) => {
@@ -40,11 +29,7 @@ export function createNotificationCoordinator(host) {
             return;
         if (active[alertId])
             dismiss(alertId);
-        const entry = {
-            handle: null,
-            notifId: 0,
-            transient: effect.transient === true,
-        };
+        const entry = { handle: null, notifId: 0, transient: effect.transient === true };
         active[alertId] = entry;
         let procHandle = null;
         const handle = host.spawn(buildDmsNotifyCommand(host.getDmsBin(), effect), {
@@ -90,10 +75,7 @@ export function createNotificationCoordinator(host) {
         var _a;
         const snapshot = active;
         active = {};
-        for (const key of Object.keys(snapshot)) {
-            const entry = snapshot[key];
-            if (!entry)
-                continue;
+        for (const [key, entry] of Object.entries(snapshot)) {
             if (entry.notifId > 0)
                 host.dismissById(key, entry.notifId);
             (_a = entry.handle) === null || _a === void 0 ? void 0 : _a.stop();

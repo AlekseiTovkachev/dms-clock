@@ -4,29 +4,11 @@ export function createAudioPlayback(runner, callbacks, options) {
     var _a;
     const defaultSound = (options === null || options === void 0 ? void 0 : options.defaultSoundPath) || getDefaultSoundPath("alarm");
     const loopDelayMs = (_a = options === null || options === void 0 ? void 0 : options.loopDelayMs) !== null && _a !== void 0 ? _a : AUDIO_LOOP_DELAY_MS;
-    let playing = false;
-    let mode = "silent";
-    let sound = "";
-    let alertId = "";
-    let usingFallbackPlayer = false;
-    let usingFallbackSound = false;
-    let gen = 0;
-    let activeHandle = null;
-    let cancelLoopTimer = null;
-    const clearTimer = () => {
-        if (cancelLoopTimer) {
-            const cancel = cancelLoopTimer;
-            cancelLoopTimer = null;
-            cancel();
-        }
-    };
-    const stopActiveHandle = () => {
-        if (activeHandle) {
-            const handle = activeHandle;
-            activeHandle = null;
-            handle.stop();
-        }
-    };
+    let playing = false, mode = "silent", sound = "", alertId = "";
+    let usingFallbackPlayer = false, usingFallbackSound = false, gen = 0;
+    let activeHandle = null, cancelLoopTimer = null;
+    const clearTimer = () => { const c = cancelLoopTimer; cancelLoopTimer = null; c === null || c === void 0 ? void 0 : c(); };
+    const stopActiveHandle = () => { const h = activeHandle; activeHandle = null; h === null || h === void 0 ? void 0 : h.stop(); };
     const setIdle = () => {
         var _a;
         const wasPlaying = playing || sound !== "";
@@ -41,9 +23,7 @@ export function createAudioPlayback(runner, callbacks, options) {
     };
     const fail = () => {
         var _a, _b;
-        const failedMode = mode;
-        const failedAlertId = alertId;
-        const failedSound = sound;
+        const failedMode = mode, failedAlertId = alertId, failedSound = sound;
         setIdle();
         (_a = callbacks === null || callbacks === void 0 ? void 0 : callbacks.onPlaybackFailed) === null || _a === void 0 ? void 0 : _a.call(callbacks, failedSound);
         if (failedMode === "chime" && failedAlertId)
@@ -53,10 +33,8 @@ export function createAudioPlayback(runner, callbacks, options) {
         if (!playing || !sound)
             return;
         stopActiveHandle();
-        const player = usingFallbackPlayer ? "paplay" : "pw-play";
-        const targetSound = usingFallbackSound ? defaultSound : sound;
         const launchGen = ++gen;
-        const handle = runner.spawn([player, targetSound], (exitCode) => {
+        const handle = runner.spawn([usingFallbackPlayer ? "paplay" : "pw-play", usingFallbackSound ? defaultSound : sound], (exitCode) => {
             var _a, _b;
             if (launchGen !== gen || !playing)
                 return;
@@ -80,16 +58,11 @@ export function createAudioPlayback(runner, callbacks, options) {
             if (mode === "loop") {
                 clearTimer();
                 const loopGen = gen;
-                if (runner.schedule) {
-                    cancelLoopTimer = runner.schedule(loopDelayMs, () => {
-                        cancelLoopTimer = null;
-                        if (loopGen === gen && playing && mode === "loop")
-                            launch();
-                    });
-                }
-                else {
+                if (runner.schedule)
+                    cancelLoopTimer = runner.schedule(loopDelayMs, () => { cancelLoopTimer = null; if (loopGen === gen && playing && mode === "loop")
+                        launch(); });
+                else
                     launch();
-                }
             }
             else if (mode === "chime") {
                 const finishedAlertId = alertId;
@@ -104,12 +77,7 @@ export function createAudioPlayback(runner, callbacks, options) {
         }
         activeHandle = handle;
     };
-    const stop = () => {
-        gen += 1;
-        clearTimer();
-        stopActiveHandle();
-        setIdle();
-    };
+    const stop = () => { gen += 1; clearTimer(); stopActiveHandle(); setIdle(); };
     const sync = (effect) => {
         var _a;
         if (!effect.playing || effect.mode === "silent" || !effect.sound) {
@@ -132,11 +100,5 @@ export function createAudioPlayback(runner, callbacks, options) {
         sync({ playing: true, mode: "chime", sound: resolved });
         return resolved;
     };
-    return {
-        sync,
-        playPreview,
-        stop,
-        isPlaying: () => playing,
-        currentSound: () => sound,
-    };
+    return { sync, playPreview, stop, isPlaying: () => playing, currentSound: () => sound };
 }

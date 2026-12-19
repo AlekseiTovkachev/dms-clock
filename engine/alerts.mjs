@@ -1,10 +1,5 @@
 import { resolveSoundPath } from "./settings.mjs";
-export const SILENT_AUDIO_STREAM = {
-    playing: false,
-    mode: "silent",
-    sound: "",
-    alertId: null,
-};
+export const SILENT_AUDIO_STREAM = { playing: false, mode: "silent", sound: "", alertId: null };
 const SOURCE_RANK = { alarm: 0, timer: 1, pomodoro: 2 };
 const RING_MODE_RANK = { loop: 0, chime: 1, silent: 2 };
 const computeEffectiveUrgency = (urgency, bypassDnd, dndActive) => !dndActive ? urgency : bypassDnd ? "critical" : urgency === "critical" ? "normal" : urgency;
@@ -26,22 +21,14 @@ export function createRingingAlert(input, settings, nowMs) {
     const policy = resolveAlertPolicy(input.sourceType, settings, false);
     const startedAtMs = typeof input.startedAtMs === "number" && isFinite(input.startedAtMs) ? input.startedAtMs : nowMs;
     return {
-        id: input.id,
-        sourceType: input.sourceType,
-        sourceId: input.sourceId,
+        id: input.id, sourceType: input.sourceType, sourceId: input.sourceId,
         label: typeof input.label === "string" ? input.label.trim() : "",
-        startedAtMs,
-        autoStopAtMs: startedAtMs + policy.autoStopMs,
-        ringMode: policy.ringMode,
-        sound: policy.soundPath,
-        urgency: policy.urgency,
-        bypassDnd: policy.bypassDnd,
-        interactiveActions: policy.interactiveActions,
+        startedAtMs, autoStopAtMs: startedAtMs + policy.autoStopMs, ringMode: policy.ringMode,
+        sound: policy.soundPath, urgency: policy.urgency, bypassDnd: policy.bypassDnd, interactiveActions: policy.interactiveActions,
     };
 }
 export const getAlertNotificationTitle = (sourceType) => sourceType === "alarm" ? "Alarm" : sourceType === "pomodoro" ? "Pomodoro complete" : "Timer finished";
-export const getAlertNotificationBody = (alert) => alert.label.trim() ||
-    (alert.sourceType === "alarm" ? "Alarm ringing" : alert.sourceType === "pomodoro" ? "Session finished" : "Countdown reached 00:00");
+export const getAlertNotificationBody = (alert) => alert.label.trim() || (alert.sourceType === "alarm" ? "Alarm ringing" : alert.sourceType === "pomodoro" ? "Session finished" : "Countdown reached 00:00");
 export function secondaryAlertAction(source) {
     if (source === "timer")
         return { id: "addMinute", label: "+1 min", icon: "more_time" };
@@ -53,25 +40,15 @@ export function getAlertNotificationActions(alert) {
     if (!alert.interactiveActions)
         return [];
     const extra = secondaryAlertAction(alert.sourceType);
-    const actions = [{ id: "dismiss", label: "Dismiss" }];
-    if (extra)
-        actions.unshift({ id: extra.id, label: extra.label });
-    return actions;
+    return extra ? [{ id: extra.id, label: extra.label }, { id: "dismiss", label: "Dismiss" }] : [{ id: "dismiss", label: "Dismiss" }];
 }
 export const getAlertNotificationIcon = (sourceType) => sourceType === "alarm" ? "alarm" : sourceType === "pomodoro" ? "appointment-soon" : "chronometer";
 export const buildNotificationEffect = (alert, dndActive) => ({
-    type: "showNotification",
-    alertId: alert.id,
-    title: getAlertNotificationTitle(alert.sourceType),
-    body: getAlertNotificationBody(alert),
-    icon: getAlertNotificationIcon(alert.sourceType),
-    transient: false,
-    urgency: computeEffectiveUrgency(alert.urgency, alert.bypassDnd, dndActive),
-    actions: getAlertNotificationActions(alert),
+    type: "showNotification", alertId: alert.id, title: getAlertNotificationTitle(alert.sourceType),
+    body: getAlertNotificationBody(alert), icon: getAlertNotificationIcon(alert.sourceType), transient: false,
+    urgency: computeEffectiveUrgency(alert.urgency, alert.bypassDnd, dndActive), actions: getAlertNotificationActions(alert),
 });
-const compareAlerts = (a, b) => SOURCE_RANK[a.sourceType] - SOURCE_RANK[b.sourceType] ||
-    a.startedAtMs - b.startedAtMs ||
-    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const compareAlerts = (a, b) => SOURCE_RANK[a.sourceType] - SOURCE_RANK[b.sourceType] || a.startedAtMs - b.startedAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 export function selectPrimaryAlert(alerts, sourceFilter) {
     let best = null;
     for (const alert of alerts) {
@@ -99,14 +76,9 @@ export function resolveAudioStream(alerts, dndActive, completedChimeIds, pomodor
         if (modeDiff < 0 || (modeDiff === 0 && compareAlerts(alert, best) < 0))
             best = alert;
     }
-    if (!best)
-        return Object.assign({}, SILENT_AUDIO_STREAM);
-    return {
-        playing: true,
-        mode: best.ringMode,
-        sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }, best.sourceType),
-        alertId: best.id,
-    };
+    return best
+        ? { playing: true, mode: best.ringMode, sound: resolveSoundPath({ sound: best.sound, customSoundPath: "" }, best.sourceType), alertId: best.id }
+        : Object.assign({}, SILENT_AUDIO_STREAM);
 }
 export const areAudioStreamsEqual = (a, b) => a.playing === b.playing && a.mode === b.mode && a.sound === b.sound && a.alertId === b.alertId;
 export const collectExpiredAutoStopAlerts = (alerts, nowMs) => alerts.filter((a) => a.autoStopAtMs !== null && nowMs >= a.autoStopAtMs);

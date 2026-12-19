@@ -9,10 +9,15 @@ ShellRoot {
     id: root
     property var instance
     property Component factory: Component { ClockDaemon {} }
+    property var pluginDaemonInstances: ({ dmsClock: instance })
+    ClockLauncher { id: launcher; pluginService: root }
+    function selectPomodoro() {
+        launcher.executeItem(launcher.getItems("pomodoro")[0])
+    }
     function start() {
         instance = factory.createObject(root)
         instance.pluginData = { pomodoroAutoDnd: true }
-        instance.dispatch({type:"pomodoroStart"})
+        selectPomodoro()
         if (!SessionData.doNotDisturb) throw Error("DND not enabled")
     }
     Timer {
@@ -22,12 +27,19 @@ ShellRoot {
             switch (step++) {
             case 0:
                 root.start()
+                root.selectPomodoro()
+                if (SessionData.doNotDisturb) throw Error("Launcher pause left DND enabled")
+                root.selectPomodoro()
+                if (!SessionData.doNotDisturb) throw Error("Launcher resume did not restore DND")
                 root.instance.destroy()
                 break
             case 1:
                 if (SessionData.doNotDisturb) throw Error("DND left enabled")
                 SessionData.doNotDisturb = true
                 root.start()
+                root.selectPomodoro()
+                if (!SessionData.doNotDisturb) throw Error("Launcher pause lost pre-existing DND")
+                root.selectPomodoro()
                 root.instance.destroy()
                 break
             case 2:

@@ -1,40 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  createClockEngine,
-  formatAlarmTime,
-  formatNextRingPreview,
-  formatWeekdaySummary,
-  getNextUpcomingAlarm,
-} from "../engine/engine.mjs";
+import { createClockEngine, formatAlarmTime, formatNextRingPreview, formatWeekdaySummary, getNextUpcomingAlarm } from "../engine/engine.mjs";
 import { computeNextAlarmRingMs } from "../engine/alarms.mjs";
 
 const localMs = (y, m, d, h, min = 0, s = 0) => new Date(y, m - 1, d, h, min, s, 0).getTime();
+const missedCount = (res) => res.effects.filter((e) => e.type === "showNotification" && e.title === "Missed alarm").length;
+const hasAudio = (res, playing, mode) => res.effects.some((e) => e.type === "syncAudio" && e.playing === playing && (!mode || e.mode === mode));
+const alarmById = (res, id) => res.snapshot.state.alarms.find((a) => a.id === id);
 
 test("alarm CRUD, 12h/24h formatting, weekday summary, and next-ring scheduling", () => {
   const now = localMs(2026, 4, 15, 6, 0); // Wed 06:00
   const engine = createClockEngine({ nowMs: now });
 
-  assert.equal(formatAlarmTime(7, 5, true).displayTime, "07:05");
-  assert.equal(formatAlarmTime(0, 0, false).displayTime, "12:00 AM");
-  assert.equal(formatAlarmTime(19, 45, false).displayTime, "7:45 PM");
-  assert.equal(formatWeekdaySummary([]), "One-time");
-  assert.equal(formatWeekdaySummary([0, 1, 2, 3, 4, 5, 6]), "Every day");
-  assert.equal(formatWeekdaySummary([1, 2, 3, 4, 5]), "Weekdays");
-  assert.equal(formatWeekdaySummary([0, 6]), "Weekends");
-  assert.equal(formatWeekdaySummary([1, 3, 5]), "Mon, Wed, Fri");
+  for (const [h, m, use24, exp] of [[7, 5, true, "07:05"], [0, 0, false, "12:00 AM"], [19, 45, false, "7:45 PM"]])
+    assert.equal(formatAlarmTime(h, m, use24).displayTime, exp);
+  for (const [days, exp] of [[[], "One-time"], [[0, 1, 2, 3, 4, 5, 6], "Every day"], [[1, 2, 3, 4, 5], "Weekdays"], [[0, 6], "Weekends"], [[1, 3, 5], "Mon, Wed, Fri"]])
+    assert.equal(formatWeekdaySummary(days), exp);
 
-  const { snapshot: s1 } = engine.dispatch({ type: "addAlarm", id: "alm-1", hour: 7, minute: 30, label: "Wake up" }, now);
-  const { snapshot: s2 } = engine.dispatch({ type: "addAlarm", id: "alm-2", hour: 5, minute: 15, label: "Early" }, now);
-
+  const s1 = engine.dispatch({ type: "addAlarm", id: "alm-1", hour: 7, minute: 30, label: "Wake up" }, now).snapshot;
+  const s2 = engine.dispatch({ type: "addAlarm", id: "alm-2", hour: 5, minute: 15, label: "Early" }, now).snapshot;
   assert.equal(formatNextRingPreview(s1.state.alarms[0], now, true).summary, "In 1h 30m · Today 07:30");
   assert.equal(formatNextRingPreview(s1.state.alarms[0], now, false).scheduleLabel, "Today 7:30 AM");
-  // Time already passed today schedules for tomorrow and does NOT fire or trigger missed notice
   assert.equal(computeNextAlarmRingMs(s2.state.alarms[1], now), localMs(2026, 4, 16, 5, 15));
   assert.deepEqual(engine.tick(localMs(2026, 4, 15, 6, 1)).effects, []);
   assert.equal(getNextUpcomingAlarm(s2.state.alarms, now).alarm.id, "alm-1");
 
-  // Update, toggle off, delete, and reject invalid hour
   const edited = engine.dispatch({ type: "updateAlarm", id: "alm-1", hour: 8, minute: 45, label: "Gym", weekdays: [5, 1, 3] }, now + 60_000);
   assert.deepEqual(edited.snapshot.state.alarms[0].weekdays, [1, 3, 5]);
   const off = engine.dispatch({ type: "toggleAlarm", id: "alm-1" }, now + 120_000);
@@ -53,13 +43,13 @@ test("one-shot alarms auto-disable, repeating alarms wrap weeks/midnight/year, a
   assert.equal(engine.tick(localMs(2026, 4, 15, 6, 59, 59)).snapshot.ringingAlerts.length, 0);
   const wed = engine.tick(localMs(2026, 4, 15, 7, 0));
   assert.equal(wed.snapshot.ringingAlerts.length, 2);
-  assert.equal(wed.snapshot.state.alarms.find((a) => a.id === "once").enabled, false);
-  assert.equal(wed.snapshot.state.alarms.find((a) => a.id === "mwf").enabled, true);
-  assert.equal(wed.effects.some((e) => e.type === "syncAudio" && e.playing && e.mode === "loop"), true);
+  assert.equal(alarmById(wed, "once").enabled, false);
+  assert.equal(alarmById(wed, "mwf").enabled, true);
+  assert.equal(hasAudio(wed, true, "loop"), true);
 
   engine.dispatch({ type: "dismissAllAlerts" }, localMs(2026, 4, 15, 7, 0, 15));
   assert.equal(engine.tick(localMs(2026, 4, 15, 7, 0, 30)).snapshot.ringingAlerts.length, 0);
-  assert.equal(engine.tick(localMs(2026, 4, 16, 7, 0)).snapshot.ringingAlerts.length, 0); // Thu
+  assert.equal(engine.tick(localMs(2026, 4, 16, 7, 0)).snapshot.ringingAlerts.length, 0);
 
   const fri = engine.tick(localMs(2026, 4, 17, 7, 0));
   assert.deepEqual(fri.snapshot.ringingAlerts.map((a) => a.sourceId), ["mwf"]);
@@ -67,18 +57,15 @@ test("one-shot alarms auto-disable, repeating alarms wrap weeks/midnight/year, a
   assert.equal(computeNextAlarmRingMs(engine.getSnapshot().state.alarms[1], localMs(2026, 4, 17, 7, 0, 20)), localMs(2026, 4, 20, 7, 0));
   assert.equal(engine.tick(localMs(2026, 4, 20, 7, 0)).snapshot.ringingAlerts.length, 1);
 
-  // Midnight & year boundary + unlabeled alarm fallback label (24h and 12h system clock)
   const nye = localMs(2026, 12, 31, 23, 55);
-  const nyEng = createClockEngine({ nowMs: nye });
-  nyEng.dispatch({ type: "addAlarm", id: "ny", hour: 0, minute: 5, label: "" }, nye);
-  const nyRing = nyEng.tick(localMs(2027, 1, 1, 0, 5));
-  assert.equal(nyRing.snapshot.ringingAlerts[0].label, "00:05");
-  assert.equal(nyRing.snapshot.state.alarms[0].enabled, false);
-
-  const eng12h = createClockEngine({ nowMs: nye });
-  eng12h.setSystemUse24Hour(false);
-  eng12h.dispatch({ type: "addAlarm", id: "ny12", hour: 0, minute: 5, label: "" }, nye);
-  assert.equal(eng12h.tick(localMs(2027, 1, 1, 0, 5)).snapshot.ringingAlerts[0].label, "12:05 AM");
+  for (const [use24, exp] of [[true, "00:05"], [false, "12:05 AM"]]) {
+    const e = createClockEngine({ nowMs: nye });
+    if (!use24) e.setSystemUse24Hour(false);
+    e.dispatch({ type: "addAlarm", id: "ny", hour: 0, minute: 5, label: "" }, nye);
+    const ring = e.tick(localMs(2027, 1, 1, 0, 5));
+    assert.equal(ring.snapshot.ringingAlerts[0].label, exp);
+    assert.equal(ring.snapshot.state.alarms[0].enabled, false);
+  }
 });
 
 test("snooze re-rings, supports cancel snooze, and enforces safety auto-stop", () => {
@@ -93,49 +80,42 @@ test("snooze re-rings, supports cancel snooze, and enforces safety auto-stop", (
   assert.equal(s1.snapshot.state.alarms[0].snoozeUntilMs, snoozeAt + 7 * 60_000);
   assert.equal(formatNextRingPreview(s1.snapshot.state.alarms[0], snoozeAt, true).isSnoozed, true);
 
-  // Re-rings at snooze expiry even though one-shot auto-disabled
   const ring2 = engine.tick(snoozeAt + 7 * 60_000);
   assert.equal(ring2.snapshot.ringingAlerts.length, 1);
   assert.equal(ring2.snapshot.state.alarms[0].snoozeUntilMs, null);
 
-  // Direct snooze + cancel snooze suppresses re-ring
   engine.dispatch({ type: "snoozeAlarm", id: "wake" }, snoozeAt + 7 * 60_000 + 10_000);
-  const cancelled = engine.dispatch({ type: "cancelAlarmSnooze", id: "wake" }, snoozeAt + 7 * 60_000 + 15_000);
-  assert.equal(cancelled.snapshot.hasActiveWork, false);
+  assert.equal(engine.dispatch({ type: "cancelAlarmSnooze", id: "wake" }, snoozeAt + 7 * 60_000 + 15_000).snapshot.hasActiveWork, false);
   assert.equal(engine.tick(snoozeAt + 15 * 60_000).snapshot.ringingAlerts.length, 0);
 
-  // Safety auto-stop after 3 minutes
   engine.dispatch({ type: "addAlarm", id: "auto", hour: 8, minute: 0, label: "Meet" }, localMs(2026, 4, 15, 7, 50));
   const ringAuto = engine.tick(localMs(2026, 4, 15, 8, 0));
   assert.equal(engine.tick(localMs(2026, 4, 15, 8, 2, 59)).snapshot.ringingAlerts.length, 1);
   const stopped = engine.tick(localMs(2026, 4, 15, 8, 3));
   assert.equal(stopped.snapshot.ringingAlerts.length, 0);
   assert.equal(stopped.effects.some((e) => e.type === "dismissNotification" && e.alertId === ringAuto.snapshot.ringingAlerts[0].id), true);
-  assert.equal(stopped.effects.some((e) => e.type === "syncAudio" && e.playing === false), true);
+  assert.equal(hasAudio(stopped, false), true);
 });
 
 test("missed-alarm grace window, midnight/multi-day sleep, and DND bypass behave accurately", () => {
   const start = localMs(2026, 4, 15, 6, 30);
 
-  // Within default 5m grace -> rings from wake timestamp
   const engGrace = createClockEngine({ nowMs: start });
   engGrace.dispatch({ type: "addAlarm", id: "g", hour: 7, minute: 0, label: "Standup" }, start);
   const wakeRes = engGrace.tick(localMs(2026, 4, 15, 7, 4, 30));
   assert.equal(wakeRes.snapshot.ringingAlerts.length, 1);
   assert.equal(wakeRes.snapshot.ringingAlerts[0].autoStopAtMs, localMs(2026, 4, 15, 7, 9, 30));
 
-  // Past 5m grace -> Missed alarm notice, no audio, one-shot disabled, repeating stays enabled, never re-emits
   const engMiss = createClockEngine({ nowMs: start });
   engMiss.dispatch({ type: "addAlarm", id: "one", hour: 7, minute: 0, label: "Train" }, start);
   engMiss.dispatch({ type: "addAlarm", id: "daily", hour: 7, minute: 0, label: "Meds", weekdays: [0, 1, 2, 3, 4, 5, 6] }, start);
   const miss = engMiss.tick(localMs(2026, 4, 15, 7, 5, 1));
   assert.equal(miss.snapshot.ringingAlerts.length, 0);
-  assert.equal(miss.effects.filter((e) => e.type === "showNotification" && e.title === "Missed alarm").length, 2);
-  assert.equal(miss.snapshot.state.alarms.find((a) => a.id === "one").enabled, false);
-  assert.equal(miss.snapshot.state.alarms.find((a) => a.id === "daily").enabled, true);
+  assert.equal(missedCount(miss), 2);
+  assert.equal(alarmById(miss, "one").enabled, false);
+  assert.equal(alarmById(miss, "daily").enabled, true);
   assert.deepEqual(engMiss.tick(localMs(2026, 4, 15, 7, 6)).effects, []);
 
-  // Midnight sleep (23:58 -> 00:02 rings; 00:15 misses) & multi-day sleep on one-shot misses
   const night = localMs(2026, 4, 15, 23, 30);
   const midRing = createClockEngine({ nowMs: night });
   midRing.dispatch({ type: "addAlarm", id: "m1", hour: 23, minute: 58 }, night);
@@ -145,26 +125,20 @@ test("missed-alarm grace window, midnight/multi-day sleep, and DND bypass behave
   multiDay.dispatch({ type: "addAlarm", id: "md", hour: 7, minute: 0, label: "Flight" }, localMs(2026, 4, 15, 6, 0));
   const wakeLate = multiDay.tick(localMs(2026, 4, 18, 7, 2));
   assert.equal(wakeLate.snapshot.ringingAlerts.length, 0);
-  assert.equal(wakeLate.effects.some((e) => e.type === "showNotification" && e.title === "Missed alarm"), true);
+  assert.equal(missedCount(wakeLate), 1);
 
-  // Grace 0 disables grace ringing; DND bypass defaults true and respects false
   const zeroGrace = createClockEngine({ nowMs: start, rawSettings: { missedAlarmGraceMinutes: 0 } });
   zeroGrace.dispatch({ type: "addAlarm", id: "z", hour: 7, minute: 0 }, start);
   assert.equal(zeroGrace.tick(localMs(2026, 4, 15, 7, 1)).snapshot.ringingAlerts.length, 0);
 
-  const dndOn = createClockEngine({ nowMs: start, rawSettings: { alarmBypassDnd: true } });
-  dndOn.dispatch({ type: "setDndState", enabled: true }, start);
-  dndOn.dispatch({ type: "addAlarm", id: "a1", hour: 7, minute: 0 }, start);
-  const bypassRes = dndOn.tick(localMs(2026, 4, 15, 7, 0));
-  assert.equal(bypassRes.effects.find((e) => e.type === "showNotification").urgency, "critical");
-  assert.equal(bypassRes.effects.some((e) => e.type === "syncAudio" && e.playing), true);
-
-  const dndRespect = createClockEngine({ nowMs: start, rawSettings: { alarmBypassDnd: false } });
-  dndRespect.dispatch({ type: "setDndState", enabled: true }, start);
-  dndRespect.dispatch({ type: "addAlarm", id: "a2", hour: 7, minute: 0 }, start);
-  const quietRes = dndRespect.tick(localMs(2026, 4, 15, 7, 0));
-  assert.equal(quietRes.effects.find((e) => e.type === "showNotification").urgency, "normal");
-  assert.equal(quietRes.effects.some((e) => e.type === "syncAudio" && e.playing), false);
+  for (const [alarmBypassDnd, urgency, audio] of [[true, "critical", true], [false, "normal", false]]) {
+    const e = createClockEngine({ nowMs: start, rawSettings: { alarmBypassDnd } });
+    e.dispatch({ type: "setDndState", enabled: true }, start);
+    e.dispatch({ type: "addAlarm", id: "a", hour: 7, minute: 0 }, start);
+    const res = e.tick(localMs(2026, 4, 15, 7, 0));
+    assert.equal(res.effects.find((x) => x.type === "showNotification").urgency, urgency);
+    assert.equal(hasAudio(res, true), audio);
+  }
 });
 
 test("restart hydration reconciles due, missed, and snoozed alarms; mutating/deleting ringing alarm syncs alerts", () => {
@@ -174,32 +148,28 @@ test("restart hydration reconciles due, missed, and snoozed alarms; mutating/del
   engineA.dispatch({ type: "addAlarm", id: "due-missed", hour: 6, minute: 52, label: "Stretch", weekdays: [1, 2, 3, 4, 5] }, start);
   engineA.dispatch({ type: "addAlarm", id: "snoozed", hour: 6, minute: 51, label: "Pill" }, start);
   const r = engineA.tick(localMs(2026, 4, 15, 6, 51));
-  engineA.dispatch({ type: "handleAlertAction", alertId: r.snapshot.ringingAlerts[0].id, action: "snooze" }, localMs(2026, 4, 15, 6, 51, 30)); // due 07:01:30
-  const saved = JSON.parse(JSON.stringify(engineA.serializeState()));
+  engineA.dispatch({ type: "handleAlertAction", alertId: r.snapshot.ringingAlerts[0].id, action: "snooze" }, localMs(2026, 4, 15, 6, 51, 30));
+  const saved = structuredClone(engineA.serializeState());
 
-  // Restart at 07:03: due-grace (3m late) + snoozed (1m30s late) ring; due-missed (11m late) emits Missed alarm
   const hyd = createClockEngine({ nowMs: localMs(2026, 4, 15, 7, 3) }).hydrateState(saved, localMs(2026, 4, 15, 7, 3));
   assert.equal(hyd.snapshot.ringingAlerts.length, 2);
-  assert.equal(hyd.effects.filter((e) => e.type === "showNotification" && e.title === "Missed alarm").length, 1);
+  assert.equal(missedCount(hyd), 1);
 
-  // Restart hours later misses overdue snooze without ringing
   const late = createClockEngine({ nowMs: localMs(2026, 4, 15, 10, 0) }).hydrateState(saved, localMs(2026, 4, 15, 10, 0));
   assert.equal(late.snapshot.ringingAlerts.length, 0);
-  assert.equal(late.snapshot.state.alarms.find((a) => a.id === "snoozed").snoozeUntilMs, null);
+  assert.equal(alarmById(late, "snoozed").snoozeUntilMs, null);
 
-  // Disabling or deleting a ringing alarm dismisses its alert and stops audio
   const live = createClockEngine({ nowMs: start });
-  live.dispatch({ type: "addAlarm", id: "rep", hour: 7, minute: 0, weekdays: [1, 2, 3, 4, 5] }, start);
-  live.tick(localMs(2026, 4, 15, 7, 0));
-  const dis = live.dispatch({ type: "toggleAlarm", id: "rep", enabled: false }, localMs(2026, 4, 15, 7, 0, 10));
-  assert.equal(dis.snapshot.ringingAlerts.length, 0);
-  assert.equal(dis.effects.some((e) => e.type === "syncAudio" && !e.playing), true);
-
-  live.dispatch({ type: "addAlarm", id: "del", hour: 7, minute: 5 }, localMs(2026, 4, 15, 7, 1));
-  live.tick(localMs(2026, 4, 15, 7, 5));
-  const del = live.dispatch({ type: "deleteAlarm", id: "del" }, localMs(2026, 4, 15, 7, 5, 5));
-  assert.equal(del.snapshot.ringingAlerts.length, 0);
-  assert.equal(del.effects.some((e) => e.type === "syncAudio" && !e.playing), true);
+  for (const [add, ringAt, mut, mutAt] of [
+    [{ type: "addAlarm", id: "rep", hour: 7, minute: 0, weekdays: [1, 2, 3, 4, 5] }, localMs(2026, 4, 15, 7, 0), { type: "toggleAlarm", id: "rep", enabled: false }, localMs(2026, 4, 15, 7, 0, 10)],
+    [{ type: "addAlarm", id: "del", hour: 7, minute: 5 }, localMs(2026, 4, 15, 7, 5), { type: "deleteAlarm", id: "del" }, localMs(2026, 4, 15, 7, 5, 5)],
+  ]) {
+    live.dispatch(add, ringAt - 60_000);
+    live.tick(ringAt);
+    const res = live.dispatch(mut, mutAt);
+    assert.equal(res.snapshot.ringingAlerts.length, 0);
+    assert.equal(hasAudio(res, false), true);
+  }
 });
 
 test("Sunday alarms normalize the spring gap and fire once across the autumn fold", () => {
@@ -207,10 +177,9 @@ test("Sunday alarms normalize the spring gap and fire once across the autumn fol
   try {
     process.env.TZ = "America/New_York";
     for (const [month, day, hour, dueHour] of [[3, 8, 2, 3], [11, 1, 1, 1]]) {
-      const start = localMs(2026, month, day, 0);
+      const start = localMs(2026, month, day, 0), due = localMs(2026, month, day, dueHour, 30);
       const engine = createClockEngine({ nowMs: start });
       engine.dispatch({ type: "addAlarm", hour, minute: 30, weekdays: [0] }, start);
-      const due = localMs(2026, month, day, dueHour, 30);
       assert.equal(getNextUpcomingAlarm(engine.serializeState().alarms, start).nextRingMs, due);
       assert.equal(engine.tick(due).snapshot.ringingAlerts.length, 1);
       engine.dispatch({ type: "dismissAllAlerts" }, due);
@@ -223,10 +192,9 @@ test("Sunday alarms normalize the spring gap and fire once across the autumn fol
 });
 
 test("localized weekday order and long relative labels preserve schedule data", () => {
-  const tr = text => ({ Sun: "Sonntag", Mon: "Montag", "In %1": "Klingelt in ungefähr %1", "%1h": "%1 Stunden" }[text] ?? text);
+  const tr = (text) => ({ Sun: "Sonntag", Mon: "Montag", "In %1": "Klingelt in ungefähr %1", "%1h": "%1 Stunden" }[text] ?? text);
   assert.equal(formatWeekdaySummary([1, 0], tr, 0), "Sonntag, Montag");
   const now = localMs(2026, 4, 15, 6);
-  const engine = createClockEngine({ nowMs: now });
-  const { snapshot } = engine.dispatch({ type: "addAlarm", hour: 9, minute: 0 }, now);
+  const { snapshot } = createClockEngine({ nowMs: now }).dispatch({ type: "addAlarm", hour: 9, minute: 0 }, now);
   assert.equal(formatNextRingPreview(snapshot.state.alarms[0], now, true, tr).relativeLabel, "Klingelt in ungefähr 3 Stunden");
 });
