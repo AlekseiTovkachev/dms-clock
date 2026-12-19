@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues in `AlekseiTovkachev/dms-clock` (via `gh`). See `docs/agents/issue-tracker.md`.
+See `SPEC.md` for the plugin scope. Track issues and feature specs as GitHub issues in `AlekseiTovkachev/dms-clock` (via `gh`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -10,4 +10,4 @@ Default five canonical triage roles (`needs-triage`, `needs-info`, `ready-for-ag
 
 ### Domain docs
 
-Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+When present, use the root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.

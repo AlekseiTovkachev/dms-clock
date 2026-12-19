@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — 2026-12-19
+
+- Fixed keyboard entry in Timer and Alarm. Entering `00:01:30` now starts a 90-second timer, and `245` sets a 24-hour alarm for 02:45. Invalid times are flagged before saving. [#32](https://github.com/AlekseiTovkachev/dms-clock/issues/32)
+
 ## 0.1.0 — 2026-12-19
 
 - Added five clock modes (Alarms, World Clock, Timers, Stopwatch, Pomodoro), DDash Overview card, DankBar pill, settings UI, saved sessions, and IPC commands.

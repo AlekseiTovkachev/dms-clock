@@ -2,7 +2,7 @@
   "id": "dmsClock",
   "name": "DMS Clock",
   "description": "Android Clock-style time suite for DMS 2.x with Alarms, World Clock, Timers, Stopwatch, and Pomodoro",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Aleksei Tovkachev",
   "icon": "alarm",
   "type": "composite",
