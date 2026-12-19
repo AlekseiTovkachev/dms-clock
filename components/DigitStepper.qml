@@ -78,7 +78,7 @@ Column {
             else if (!root.externalMode) root._applySegResult(TimeInputMod.blurSegment(root._seg), false)
         }
 
-        StyledText { id: digitText; anchors.centerIn: parent; text: root.displayText; color: root.invalid ? Theme.error : field.activeFocus ? Theme.primary : Theme.surfaceText; font.family: Theme.fontFamily; font.pixelSize: 44; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }) }
+        StyledText { id: digitText; anchors.centerIn: parent; text: root.displayText; color: root.invalid ? Theme.error : field.activeFocus ? Theme.primary : Theme.surfaceText; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeDisplay; font.weight: Theme.fontWeightMedium; font.features: ({ "tnum": 1 }) }
         MouseArea { id: hoverArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.focusInput(false) }
         WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { if (event.angleDelta.y !== 0) root.applyStep(event.angleDelta.y > 0 ? 1 : -1); event.accepted = true } }
 

@@ -144,7 +144,7 @@ Item {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter; spacing: Theme.spacingXS
                     AlarmStepper { id: editorHourStepper; field: "hour"; unit: root.tr("Hour"); externalText: root._inputView.hourText; externalInvalid: root._inputView.showHourError }
-                    StyledText { text: ":"; anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: -implicitHeight / 4 } color: Theme.surfaceVariantText; font.pixelSize: 32 }
+                    StyledText { text: ":"; anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: -implicitHeight / 4 } color: Theme.surfaceVariantText; font.pixelSize: Theme.fontSizeXXLarge }
                     AlarmStepper { id: editorMinuteStepper; field: "minute"; unit: root.tr("Minute"); externalText: root._inputView.minuteText; externalInvalid: root._inputView.showMinuteError }
 
                     Column {
@@ -164,7 +164,7 @@ Item {
                         delegate: StyledButton {
                             id: dayPill; required property var modelData
                             readonly property bool selected: Array.isArray(root.editorWeekdays) && root.editorWeekdays.includes(modelData.value)
-                            width: 34; height: 34; radius: 17; color: selected ? Theme.primary : Theme.withAlpha(Theme.onSurface, 0.08)
+                            width: Theme.buttonHeightXS; height: Theme.buttonHeightXS; radius: Theme.cornerRadiusFull; color: selected ? Theme.primary : Theme.withAlpha(Theme.onSurface, 0.08)
                             Accessible.name: modelData.fullLabel; onClicked: root.toggleEditorWeekday(modelData.value)
                             StyledText { anchors.centerIn: parent; text: dayPill.modelData.shortLabel; font.pixelSize: Theme.fontSizeSmall; font.weight: dayPill.selected ? Theme.fontWeightBold : Theme.fontWeightMedium; color: dayPill.selected ? Theme.onPrimary : Theme.surfaceText }
                         }
@@ -197,9 +197,9 @@ Item {
             implicitHeight: visible ? emptyCol.implicitHeight + pad * 2 : 0; pad: Theme.spacingXL
             Column {
                 id: emptyCol; anchors.verticalCenter: parent.verticalCenter; width: parent.width; spacing: Theme.spacingM
-                DIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "alarm"; size: 40; color: Theme.withAlpha(emptyCard.mutedColor, 0.7) }
+                DIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "alarm"; size: Theme.iconSizeLarge; color: Theme.withAlpha(emptyCard.mutedColor, 0.7) }
                 StyledText { anchors.horizontalCenter: parent.horizontalCenter; text: root.tr("No alarms"); font.pixelSize: Theme.fontSizeMedium; color: emptyCard.mutedColor }
-                DButton { anchors.horizontalCenter: parent.horizontalCenter; text: root.tr("Add alarm"); iconName: "add"; variant: "filled"; buttonHeight: 44; onClicked: root.openNewAlarmEditor() }
+                DButton { anchors.horizontalCenter: parent.horizontalCenter; text: root.tr("Add alarm"); iconName: "add"; variant: "filled"; buttonHeight: Theme.buttonHeightS; onClicked: root.openNewAlarmEditor() }
             }
         }
 
@@ -227,10 +227,11 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.withAlpha(Theme.outlineVariant, 0.5) }
 
-                ListView {
+                DListView {
                     id: alarmsList
+                    readonly property real rowHeight: Theme.buttonHeightM + Theme.spacingS
                     Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: -Theme.spacingS; Layout.rightMargin: -Theme.spacingS
-                    implicitHeight: Math.min(count * 64, 320); clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.alarms.length
+                    implicitHeight: Math.min(count * rowHeight, rowHeight * 5); clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.alarms.length
 
                     delegate: Item {
                         id: alarmRow; required property int index
@@ -240,7 +241,7 @@ Item {
                         readonly property bool isRinging: alarm ? root.isAlarmRinging(alarm.id, root.revision) : false
                         readonly property bool isSnoozed: alarm !== null && alarm.snoozeUntilMs != null
                         readonly property bool isActiveVisual: alarm !== null && (alarm.enabled || isSnoozed || isRinging)
-                        width: ListView.view.width; height: 64
+                        width: ListView.view.width; height: alarmsList.rowHeight
 
                         Rectangle {
                             anchors { fill: parent; topMargin: 2; bottomMargin: 2 } radius: Theme.cornerRadiusS
@@ -256,7 +257,7 @@ Item {
                             Accessible.name: root.tr("Edit alarm %1").arg(alarmRow.formattedTime.displayTime + " " + (alarmRow.alarm?.label ?? ""))
                             function editAlarm() { if (alarmRow.alarm) root.openEditAlarmEditor(alarmRow.alarm) }
                             Accessible.onPressAction: editAlarm(); Keys.onReturnPressed: editAlarm(); Keys.onEnterPressed: editAlarm(); Keys.onSpacePressed: editAlarm(); onClicked: editAlarm()
-                            DIcon { visible: rowClickArea.containsMouse || rowClickArea.activeFocus; anchors { right: parent.right; verticalCenter: parent.verticalCenter } name: "edit"; color: Theme.primary; size: 16 }
+                            DIcon { visible: rowClickArea.containsMouse || rowClickArea.activeFocus; anchors { right: parent.right; verticalCenter: parent.verticalCenter } name: "edit"; color: Theme.primary; size: Theme.iconSizeSmall }
                         }
 
                         Column {
@@ -266,7 +267,7 @@ Item {
                             Row {
                                 width: parent.width; spacing: 0
                                 StyledText {
-                                    id: alarmTimeDigits; text: alarmRow.formattedTime.timeDigits; font.pixelSize: 26; font.weight: Theme.fontWeightMedium
+                                    id: alarmTimeDigits; text: alarmRow.formattedTime.timeDigits; font.pixelSize: Theme.fontSizeXXLarge; font.weight: Theme.fontWeightMedium
                                     font.features: ({ "tnum": 1 }); color: alarmRow.isRinging ? Theme.error : alarmsCard.contentColor; opacity: alarmRow.isActiveVisual ? 1.0 : 0.48
                                 }
                                 StyledText {

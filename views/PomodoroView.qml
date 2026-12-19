@@ -118,7 +118,7 @@ Item {
                         id: primary; anchors.horizontalCenter: parent.horizontalCenter
                         text: root.tr(root.isRunning ? "Pause" : root.isPaused ? "Resume" : "Start")
                         minimumWidth: Math.max(Theme.buttonMinWidth, primaryLabelMetrics.implicitWidth + iconSize + horizontalPadding * 2 + Theme.spacingM)
-                        iconName: root.isRunning ? "pause" : "play_arrow"; variant: "filled"; danger: root.isRinging; buttonHeight: 44; enabled: !!root.daemon
+                        iconName: root.isRunning ? "pause" : "play_arrow"; variant: "filled"; danger: root.isRinging; buttonHeight: Theme.buttonHeightS; enabled: !!root.daemon
                         onClicked: root.daemon?.dispatch({ type: "pomodoroToggle" })
                     }
                     DActionButton {

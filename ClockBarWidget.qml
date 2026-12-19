@@ -77,16 +77,17 @@ PluginComponent {
             headerText: root.tr("Clock")
             detailsText: root.items.length ? "" : [root.projection?.title, root.projection?.primaryText].filter(Boolean).join(" · ")
 
-            ListView {
+            DListView {
                 id: quickList
-                visible: count > 0; width: parent.width; height: Math.min(288, count * 60)
+                readonly property real rowHeight: Theme.buttonHeightM + Theme.spacingXS
+                visible: count > 0; width: parent.width; height: Math.min(rowHeight * 4.8, count * rowHeight)
                 clip: true; boundsBehavior: Flickable.StopAtBounds; model: root.items.length
 
                 delegate: Item {
                     id: row; required property int index
                     readonly property var entry: root.items[index] ?? null
                     readonly property bool isRingingRow: entry?.isRinging === true
-                    width: ListView.view.width; height: 60
+                    width: ListView.view.width; height: quickList.rowHeight
 
                     Column {
                         anchors { left: parent.left; right: actions.left; rightMargin: Theme.spacingS; verticalCenter: parent.verticalCenter } spacing: 1

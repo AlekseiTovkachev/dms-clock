@@ -91,7 +91,7 @@ Item {
 
     component Separator: StyledText {
         text: ":"; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -implicitHeight / 4
-        color: Theme.surfaceVariantText; font.pixelSize: 32
+        color: Theme.surfaceVariantText; font.pixelSize: Theme.fontSizeXXLarge
     }
 
     ColumnLayout {
@@ -170,8 +170,8 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter; width: Math.min(150, implicitWidth); elide: Text.ElideRight; textFormat: Text.PlainText
                                         text: presetChipItem.chipLabel; font.pixelSize: Theme.fontSizeSmall; font.weight: Theme.fontWeightMedium; color: Theme.surfaceText
                                     }
-                                    DActionButton { anchors.verticalCenter: parent.verticalCenter; iconName: "edit"; iconSize: Theme.iconSizeSmall; buttonSize: 26; tooltipText: root.tr("Edit preset"); onClicked: root.openPresetEditor(presetChipItem.modelData) }
-                                    DActionButton { anchors.verticalCenter: parent.verticalCenter; iconName: "close"; iconSize: Theme.iconSizeSmall; iconColor: Theme.error; buttonSize: 26; tooltipText: root.tr("Delete preset"); onClicked: root.daemon?.dispatch({ type: "deleteTimerPreset", id: presetChipItem.modelData.id }) }
+                                    DActionButton { anchors.verticalCenter: parent.verticalCenter; iconName: "edit"; iconSize: Theme.iconSizeSmall; buttonSize: Theme.buttonHeightXXS; tooltipText: root.tr("Edit preset"); onClicked: root.openPresetEditor(presetChipItem.modelData) }
+                                    DActionButton { anchors.verticalCenter: parent.verticalCenter; iconName: "close"; iconSize: Theme.iconSizeSmall; iconColor: Theme.error; buttonSize: Theme.buttonHeightXXS; tooltipText: root.tr("Delete preset"); onClicked: root.daemon?.dispatch({ type: "deleteTimerPreset", id: presetChipItem.modelData.id }) }
                                 }
                             }
                         }
@@ -246,7 +246,7 @@ Item {
                             width: parent.width; height: primary.height
                             DActionButton {
                                 anchors { verticalCenter: parent.verticalCenter; right: primary.left; rightMargin: Theme.spacingM }
-                                iconName: "restart_alt"; tooltipText: root.tr("Reset timer"); buttonSize: 44
+                                iconName: "restart_alt"; tooltipText: root.tr("Reset timer"); buttonSize: Theme.buttonHeightS
                                 enabled: timerCard.isRunning || timerCard.isPaused
                                 onClicked: root.daemon?.dispatch({ type: "resetTimer", id: timerCard.modelData.id })
                             }
@@ -254,12 +254,12 @@ Item {
                                 id: primary; anchors.horizontalCenter: parent.horizontalCenter
                                 text: root.tr(timerCard.isRinging ? "Dismiss" : timerCard.isRunning ? "Pause" : timerCard.isPaused ? "Resume" : "Start")
                                 iconName: timerCard.isRinging ? "notifications_off" : timerCard.isRunning ? "pause" : "play_arrow"
-                                variant: "filled"; danger: timerCard.isRinging; buttonHeight: 44
+                                variant: "filled"; danger: timerCard.isRinging; buttonHeight: Theme.buttonHeightS
                                 onClicked: root.daemon?.dispatch({ type: timerCard.isRinging ? "resetTimer" : timerCard.isRunning ? "pauseTimer" : "resumeTimer", id: timerCard.modelData.id })
                             }
                             DButton {
                                 anchors { verticalCenter: parent.verticalCenter; left: primary.right; leftMargin: Theme.spacingS }
-                                text: root.tr("+1 min"); variant: "text"; buttonHeight: 44
+                                text: root.tr("+1 min"); variant: "text"; buttonHeight: Theme.buttonHeightS
                                 onClicked: root.daemon?.dispatch({ type: "addTimerMinute", id: timerCard.modelData.id })
                             }
                         }
