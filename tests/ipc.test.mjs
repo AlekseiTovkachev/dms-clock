@@ -38,6 +38,13 @@ test("IPC timerStart, timerPauseAll, stopwatch, and pomodoro commands validate i
   assert.match(paused.response, /paused 2 timers/i);
   assert.deepEqual(engine.handleIpc("timerPauseAll", [], FIXED_NOW + 6000).effects, []);
 
+  // timerPauseAll excludes timers that expired before the pause command arrived
+  engine.handleIpc("timerStart", ["5", "Soon"], FIXED_NOW + 10_000);
+  engine.handleIpc("timerStart", ["60", "Later"], FIXED_NOW + 10_000);
+  const partialPause = engine.handleIpc("timerPauseAll", [], FIXED_NOW + 16_000);
+  assert.equal(partialPause.response, "OK: paused 1 timer");
+  assert.equal(partialPause.snapshot.ringingAlerts.length, 1);
+
   // Stopwatch
   assert.equal(engine.handleIpc("stopwatchLap", [], FIXED_NOW).ok, false);
   engine.handleIpc("stopwatchToggle", [], FIXED_NOW + 1000);

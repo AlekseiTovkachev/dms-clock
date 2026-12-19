@@ -18,6 +18,11 @@ Column {
 
     width: 76
 
+    function focusInput() {
+        input.forceActiveFocus();
+        input.selectAll();
+    }
+
     function formatValue(v) {
         const clamped = Math.max(minimum, Math.min(maximum, Math.floor(v)));
         return zeroPad && clamped < 10 ? "0" + clamped : String(clamped);

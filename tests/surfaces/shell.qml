@@ -336,13 +336,18 @@ ShellRoot {
                     check(map && map._pinCities.length === 4, "World map pins missing")
                     check(findItem(tab, item => item.iconName === "tune"), "Manage cities button missing")
                     checkBottomGap()
-                    map.hoveredCityId = "tokyo"
+                    map.cityHoverChanged("tokyo")
                     break
                 }
                 case 42: {
                     const map = findItem(tab, item => item._pinCities !== undefined)
+                    const worldView = findItem(tab, item => item.cityDisplays !== undefined)
                     check(map && map._activeTooltip && map._activeTooltip.label === "Tokyo" && map._activeTooltip.weatherTemp === "11°", "Hovered pin weather tooltip missing")
-                    map.hoveredCityId = ""
+                    map.cityHoverChanged("")
+                    check(worldView, "World clock view missing")
+                    worldView.hoveredCityId = "london"
+                    check(map._activeTooltip && map._activeTooltip.label === "London", "Map hover binding broke after pin hover")
+                    worldView.hoveredCityId = ""
                     click(findItem(tab, item => item.iconName === "tune"))
                     break
                 }

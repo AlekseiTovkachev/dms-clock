@@ -215,7 +215,7 @@ PluginSettings {
             id: customSoundSetting
             settingKey: modeGroup.modeKey + "CustomSoundPath"
             label: I18n.trFor("dmsClock", "Custom Audio File (Optional)")
-            description: I18n.trFor("dmsClock", "Absolute path to a local audio file (.oga, .ogg, .wav, .mp3, .flac). Overrides the system sound when valid; leave blank to use the system sound.")
+            description: I18n.trFor("dmsClock", "Absolute path to a local audio file (.oga, .ogg, .wav, .mp3, .flac, .opus). Overrides the system sound when valid; leave blank to use the system sound.")
             placeholder: I18n.trFor("dmsClock", "/home/user/Sounds/alert.oga")
             defaultValue: ""
         }
@@ -253,6 +253,7 @@ PluginSettings {
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Theme.fontWeightMedium
                     color: modeGroup.soundResolution.customPathInvalid ? Theme.warning : Theme.surfaceText
+                    textFormat: Text.PlainText
                     elide: Text.ElideMiddle
                     text: {
                         const label = SettingsMod.formatSoundPresetLabel(modeGroup.soundResolution.path);

@@ -97,3 +97,34 @@ test("weather coordinator prunes removed cities, ignores stale responses on canc
   coord.syncCities([TOKYO]);
   assert.equal(coord.getCache().london, undefined);
 });
+
+test("weather coordinator applies retry backoff after failed fetches until cooldown expires or forced", () => {
+  const fake = createFakeTransport(3_000_000);
+  const coord = createWorldClockWeatherCoordinator(fake.transport, () => {}, { ttlMs: 300_000, retryCooldownMs: 60_000 });
+
+  coord.syncCities([TOKYO]);
+  assert.equal(fake.requests.length, 1);
+  fake.requests[0].respond({ error: "offline" });
+
+  // Syncing again within cooldown does not hammer the weather backend
+  fake.setNow(3_030_000);
+  coord.syncCities([TOKYO]);
+  assert.equal(fake.requests.length, 1);
+
+  // Forced refresh bypasses backoff immediately
+  coord.syncCities([TOKYO], true);
+  assert.equal(fake.requests.length, 2);
+  fake.requests[1].respond({ error: "still offline" });
+
+  // Still suppressed before cooldown expires
+  fake.setNow(3_089_999);
+  coord.syncCities([TOKYO]);
+  assert.equal(fake.requests.length, 2);
+
+  // Once cooldown expires, retries automatically and clears backoff on success
+  fake.setNow(3_090_000);
+  coord.syncCities([TOKYO]);
+  assert.equal(fake.requests.length, 3);
+  fake.requests[2].respond(okResp(15));
+  assert.equal(coord.getCache().tokyo.tempC, 15);
+});

@@ -191,6 +191,7 @@ DashCardComponent {
 
                 StyledText {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: {
                         if (root.kind === "worldClock") {
                             if (root.worldClockList.length > 0 && !root.isNarrowWidth)
@@ -274,6 +275,7 @@ DashCardComponent {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, headerTitleRow.width - Theme.iconSizeSmall - Theme.spacingXS)
                     text: root.displayTitle
+                    textFormat: Text.PlainText
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Theme.fontWeightMedium
                     color: root.fgSecondary
@@ -349,6 +351,7 @@ DashCardComponent {
                             width: parent.width
                             visible: text !== ""
                             text: root.displaySubtitle
+                            textFormat: Text.PlainText
                             font.pixelSize: Theme.fontSizeSmall
                             color: root.fgSecondary
                             elide: Text.ElideRight

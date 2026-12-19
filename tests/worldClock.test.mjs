@@ -99,6 +99,15 @@ test("computeWorldClockDisplay handles 12h/24h, DST shifts, midnight/year/date-l
   assert.equal(fallback.isFallbackOffset, true);
   assert.equal(fallback.resolvedOffsetMinutes, 345);
   assert.equal(fallback.displayTime, "22:50");
+
+  // Localized relative offset and day delta labels
+  const tr = (s) => `L(${s})`;
+  assert.equal(formatRelativeOffset(0, tr), "L(Same time)");
+  const sameTz = computeWorldClockDisplay({ id: "kiritimati", city: "Kiritimati", country: "Kiribati", iana: "Pacific/Kiritimati", offsetMinutes: 840, abbr: "+14" }, dl, -660, true, tr);
+  assert.equal(sameTz.dayDeltaLabel, "L(+%1 days)".replace("%1", "2"));
+  const sameLocal = computeWorldClockDisplay({ id: "london", city: "London", country: "UK", iana: "Europe/London", offsetMinutes: 0, abbr: "GMT" }, winter, 0, true, tr);
+  assert.equal(sameLocal.dayDeltaLabel, "L(Today)");
+  assert.equal(sameLocal.relativeOffsetLabel, "L(Same time)");
 });
 
 test("ClockEngine world clock CRUD, reorder, and batched timezone refresh boundaries", () => {
