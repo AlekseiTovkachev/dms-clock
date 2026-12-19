@@ -187,12 +187,12 @@ PluginSettings {
             id: priority
             text: root.tr("Prioritize Clock")
             visible: typeof SettingsData.setLauncherPluginOrder === "function"
-            readonly property bool managed: SettingsData.isManaged?.("launcherPluginOrder") ?? false
-            readonly property bool shownInAll: SettingsData.getPluginAllowWithoutTrigger(root.pluginId)
-            readonly property var current: SettingsData.launcherPluginOrder ?? []
-            readonly property var plugins: Object.keys(PluginService.getLauncherPlugins())
-            readonly property var builtIns: AppSearchService.getBuiltInLauncherPlugins()
-            readonly property bool ready: typeof LauncherOrder.restoreClockOrder === "function"
+            readonly property bool managed: visible && (SettingsData.isManaged?.("launcherPluginOrder") ?? false)
+            readonly property bool shownInAll: visible && typeof SettingsData.getPluginAllowWithoutTrigger === "function" && SettingsData.getPluginAllowWithoutTrigger(root.pluginId)
+            readonly property var current: visible ? (SettingsData.launcherPluginOrder ?? []) : []
+            readonly property var plugins: visible && typeof PluginService.getLauncherPlugins === "function" ? Object.keys(PluginService.getLauncherPlugins() ?? {}) : []
+            readonly property var builtIns: visible && typeof AppSearchService.getBuiltInLauncherPlugins === "function" ? (AppSearchService.getBuiltInLauncherPlugins() ?? ({})) : ({})
+            readonly property bool ready: visible && typeof LauncherOrder.restoreClockOrder === "function"
             readonly property var proposed: ready ? LauncherOrder.prioritizeClock(current, plugins, builtIns) : []
             checked: ready && current[0] === root.pluginId && LauncherOrder.sameOrder(current, proposed)
             enabled: ready && !managed && (shownInAll || checked)

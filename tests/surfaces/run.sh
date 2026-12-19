@@ -50,5 +50,5 @@ else
         bash -ec 'CLOCK_TEST_DIR="$PWD/shell/Clock" WAYLAND_DISPLAY=gamescope-0 qs -p "$PWD/shell/shell.qml"' \
         >log 2>&1 || { cat log; exit 1; }
 fi
-if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView|ClockDashCard|ClockBarWidget|ClockLauncher|ClockSettings).qml.*(TypeError|ReferenceError)" log; then exit 1; fi
+if grep -E "(TimerView|StopwatchView|PomodoroView|WorldClockView|WorldClockMap|AlarmView|ClockDashCard|ClockBarWidget|ClockLauncher|ClockSettings).qml.*(TypeError|ReferenceError)|QFont::setPixelSize: Pixel size <= 0" log; then exit 1; fi
 grep 'SURFACES PASS' log || { cat log; exit 1; }

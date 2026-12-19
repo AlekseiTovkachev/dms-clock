@@ -500,10 +500,18 @@ ShellRoot {
                     }
                     daemon.setActiveSubTab("stopwatch")
                     break
-                case 26:
+                case 26: {
+                    const swReadout = findItem(tab, item => item.digitSize !== undefined)
+                    check(swReadout && swReadout.digitSize > 12, "Stopwatch digit size did not scale: " + swReadout?.digitSize)
+                    const prevW = swReadout.width
+                    swReadout.width = 0
+                    check(swReadout.digitSize >= 12, "Zero-width Stopwatch digitSize unclamped: " + swReadout.digitSize)
+                    swReadout.width = Qt.binding(() => swReadout.parent.width)
+                    check(swReadout.width === prevW, "Failed to restore Stopwatch readout width")
                     check(!findButton(tab, "Lap") && !findItem(tab, item => item.iconName === "restart_alt"), "Idle controls")
                     click(findButton(tab, "Start"))
                     break
+                }
                 case 27:
                     check(daemon.stopwatchRunning, "Start stopwatch")
                     lapButtonY = findButton(tab, "Lap").mapToItem(tab, 0, 0).y

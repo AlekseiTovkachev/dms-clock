@@ -70,7 +70,7 @@ Item {
                 Item {
                     id: readout
                     width: parent.width; implicitHeight: wholeTime.implicitHeight
-                    readonly property real digitSize: Math.min(68, width / (root.elapsedMs >= 3600000 ? 6.6 : 4.8))
+                    readonly property real digitSize: Math.max(12, Math.min(68, width / (root.elapsedMs >= 3600000 ? 6.6 : 4.8)))
 
                     StyledText {
                         id: wholeTime; x: (parent.width - width - fraction.width) / 2
