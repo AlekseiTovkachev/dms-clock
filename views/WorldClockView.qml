@@ -45,15 +45,16 @@ Item {
         return w?.available ? { icon: WeatherService.getWeatherIcon(w.wCode, w.isDay), temp: WeatherService.currentTempText(true), condition: WeatherService.getWeatherCondition(w.wCode) } : null
     }
 
+    readonly property int localOffset: ClockEngineMod.getLocalOffsetMinutes(nowMs)
+    onLocalOffsetChanged: daemon?.checkLocalOffset(localOffset)
     readonly property var localDisplay: {
         void _daemonRevision
-        const currentOffset = ClockEngineMod.getLocalOffsetMinutes(nowMs), cachedOffset = daemon?.localTimezoneOffsetMinutes ?? null
-        return ClockEngineMod.computeLocalClockDisplay(nowMs, currentOffset, cachedOffset === null || cachedOffset === currentOffset ? _localAbbr : "", _use24Hour)
+        const cachedOffset = daemon?.localTimezoneOffsetMinutes ?? null
+        return ClockEngineMod.computeLocalClockDisplay(nowMs, localOffset, cachedOffset === null || cachedOffset === localOffset ? _localAbbr : "", _use24Hour)
     }
 
     readonly property var cityDisplays: {
         void _daemonRevision
-        const localOffset = ClockEngineMod.getLocalOffsetMinutes(nowMs)
         return _savedCities.map(c => ClockEngineMod.computeWorldClockDisplay(c, nowMs, localOffset, _use24Hour, tr))
     }
 
@@ -87,7 +88,7 @@ Item {
 
     onLiveChanged: { if (live) nowMs = Date.now(); _syncWeather(live && visible) }
     onVisibleChanged: _syncWeather(live && visible)
-    onDaemonChanged: if (live && visible) _syncWeather(true)
+    onDaemonChanged: if (live && visible) { daemon?.checkLocalOffset(localOffset); _syncWeather(true) }
     Component.onCompleted: { nowMs = Date.now(); _syncWeather(live && visible) }
     Component.onDestruction: _syncWeather(false)
 

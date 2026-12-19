@@ -1,4 +1,5 @@
 import QtQuick
+import Qt.labs.folderlistmodel
 import "./components"
 import Quickshell
 import Quickshell.Io
@@ -224,6 +225,31 @@ QtObject {
 
     function refreshWorldClockWeather(force) { _ensureWeather().syncCities(root.worldClocks, force === true) }
 
+    // Changing the system zone usually replaces a symlink. Watching the old target misses that.
+    readonly property FolderListModel _localtimeWatch: FolderListModel {
+        folder: "file:///etc"
+        nameFilters: ["localtime"]
+        showDirs: false
+        property bool initialized: false
+        onStatusChanged: {
+            if (status !== FolderListModel.Ready || count === 0) return
+            if (initialized) root._localtimeChanged.restart()
+            initialized = true
+        }
+    }
+
+    // Coalesce directory notifications. Even zones with identical offsets can have different names.
+    readonly property Timer _localtimeChanged: Timer {
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (root.localTimezoneOffsetMinutes !== ClockEngineMod.getLocalOffsetMinutes(Date.now()))
+                root._tickNow()
+            else if (!root._pendingTimezoneIanas)
+                root._scheduleTimezoneRefresh([])
+        }
+    }
+
     function _scheduleTimezoneRefresh(ianas) {
         root._localTimezoneProbed = true
         const list = Array.isArray(ianas) ? ianas.slice() : []
@@ -254,11 +280,15 @@ QtObject {
         if (Object.keys(cityOffsets).length) dispatch({ type: "applyTimezoneOffsets", offsets: cityOffsets })
     }
 
+    function checkLocalOffset(currentLocalOffset) {
+        if (root.localTimezoneOffsetMinutes !== null && currentLocalOffset !== root.localTimezoneOffsetMinutes && !root._timezoneRefreshBusy)
+            Qt.callLater(root._tickNow)
+    }
+
     function getSurfaceProjection(now) {
         const effectiveNow = typeof now === "number" && isFinite(now) ? now : root.nowMs
         const currentLocalOffset = ClockEngineMod.getLocalOffsetMinutes(effectiveNow)
-        if (root.localTimezoneOffsetMinutes !== null && currentLocalOffset !== root.localTimezoneOffsetMinutes && !root._timezoneRefreshBusy)
-            Qt.callLater(root._tickNow)
+        checkLocalOffset(currentLocalOffset)
         const matchingAbbr = root.localTimezoneOffsetMinutes === null || root.localTimezoneOffsetMinutes === currentLocalOffset ? root.localTimezoneAbbr : ""
         return _ensureEngine().getSurfaceProjection(effectiveNow, root.use24HourClock, { localOffsetMinutes: currentLocalOffset, localTimezoneAbbr: matchingAbbr, translate: tr })
     }

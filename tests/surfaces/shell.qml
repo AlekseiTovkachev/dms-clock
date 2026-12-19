@@ -361,6 +361,8 @@ ShellRoot {
         property real emptyStopwatchHeight
         property real pausedValue
         property real pomoProgress
+        property string expandedTime
+        property int expandedChanges: 0
         onTriggered: {
             try {
                 const timer = daemon.timers[0]
@@ -1055,6 +1057,25 @@ ShellRoot {
                     daemon.dispatch({type: "pomodoroReset", resetCycle: true})
                     check(!daemon._engineTickTimer.running && !daemon._idleMinuteClock.enabled,
                         "Idle daemon kept background timer running")
+                    card.height = 300
+                    check(card.live && card.isExpandedHeight && card.kind === "worldClock", "Expected expanded local clock")
+                    expandedTime = card.displayPrimaryText
+                    endTime = Date.now() + 4000
+                    break
+                }
+                case 86: {
+                    // Two changes rule out a single minute rollover during the test.
+                    if (card.displayPrimaryText !== expandedTime) {
+                        expandedTime = card.displayPrimaryText
+                        expandedChanges++
+                    }
+                    if (expandedChanges < 2) {
+                        check(Date.now() < endTime, "Expanded local clock stopped at " + expandedTime)
+                        step--
+                        break
+                    }
+                    check(!daemon._engineTickTimer.running && !daemon._idleMinuteClock.enabled,
+                        "Expanded card started a background daemon clock")
                     console.log("SURFACES PASS")
                     Qt.quit()
                     break
