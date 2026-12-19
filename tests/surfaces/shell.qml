@@ -869,7 +869,6 @@ ShellRoot {
                 case 73: {
                     click(findButton(popup, "Lap"))
                     check(findItem(popup, item => item.text === "Stopwatch · 1 lap"), "Missing lap feedback in capsule")
-                    bar.closePopout()
                     const pause = searchClock("clock stopwatch")
                     check(pause.name === "Pause stopwatch" && pause.subtitle !== "00:00.000", "Missing elapsed time")
                     launcher.executeSelected()
@@ -879,22 +878,35 @@ ShellRoot {
                     check(searchClock("clock stopwatch").name === "Resume stopwatch", "Missing stopwatch resume")
                     launcher.executeSelected()
                     check(daemon.stopwatchRunning && daemon.stopwatch.accumulatedMs === elapsed && daemon.stopwatch.laps.length === 1, "Resume lost stopwatch progress")
-                    daemon.dispatch({type: "stopwatchReset"}); searchAll("pomodoro")
+                    click(findButton(popup, "Pause"))
+                    check(findButton(popup, "Reset")?.danger && findButton(popup, "Resume")?.variant === "tonal", "Paused stopwatch missing Reset or Resume in capsule")
+                    click(findButton(popup, "Reset"))
+                    check(!daemon.stopwatchRunning && daemon.stopwatch.accumulatedMs === 0 && !daemon.stopwatch.laps.length
+                        && !bar.effectiveVisible && !bar.interactionActive, "Capsule stopwatch Reset failed")
+                    searchAll("pomodoro")
                     break
                 }
                 case 74:
                     check(pickRow(i => i?.name === "Start Pomodoro", "No global Pomodoro start").subtitle === "Work · 25:00", "Missing phase duration")
                     launcher.executeSelected()
                     break
-                case 75: {
+                case 75:
+                    click(bar)
+                    break
+                case 76: {
                     const pause = searchClock("clock pomodoro")
                     check(pause.name === "Pause Pomodoro", "Missing Pomodoro pause")
                     launcher.executeSelected()
                     const remaining = daemon.pomodoro.remainingMs
                     check(daemon.pomodoro.status === "paused" && remaining < daemon.pomodoro.durationMs, "Progress lost")
+                    check(findButton(popup, "Reset")?.danger && findButton(popup, "Resume")?.variant === "tonal", "Paused Pomodoro missing Reset or Resume in capsule")
                     check(searchClock("clock pomodoro").name === "Resume Pomodoro", "Missing Pomodoro resume")
                     launcher.executeSelected()
                     check(daemon.pomodoro.status === "running" && daemon.pomodoro.remainingMs === remaining, "Restarted work")
+                    click(findButton(popup, "Pause"))
+                    click(findButton(popup, "Reset"))
+                    check(daemon.pomodoro.status === "idle" && daemon.pomodoro.remainingMs === daemon.pomodoro.durationMs
+                        && !bar.effectiveVisible && !bar.interactionActive, "Capsule Pomodoro Reset failed")
                     daemon.dispatch({type: "pomodoroSkip"})
                     AppSearchService.executePluginItem(pause.data, "dmsClock")
                     const next = searchClock("clock pomodoro")
@@ -930,7 +942,7 @@ ShellRoot {
                     searchAll("alarm 0730")
                     break
                 }
-                case 76: {
+                case 77: {
                     pickRow(i => i?.pluginId === "dmsClock" && i.name.includes("07:30"), "Missing global alarm preview")
                     check(daemon.alarms.length === 1, "Alarm count mismatch")
                     launcher.executeSelected()
@@ -953,7 +965,7 @@ ShellRoot {
                     searchAll("alarm snooze")
                     break
                 }
-                case 77: {
+                case 78: {
                     const items = clockItems()
                     check(items.length === 2 && items[0].name !== items[1].name && items.every(i => i.subtitle.includes("7 min")), "Wrong alarm snooze choices")
                     const choice = items[1]
@@ -983,21 +995,21 @@ ShellRoot {
                     modal.showWithQuery("clock")
                     break
                 }
-                case 78:
+                case 79:
                     check(modal.spotlightContent?.controller.selectedItem?.name === "Open alarms", "Unexpected first Clock result")
                     click(findItem(modal.spotlightContent, item => item.item?.name === "Open alarms" && item.clicked))
                     break
-                case 79:
+                case 80:
                     check(!modal.spotlightOpen && daemon.activeSubTab === "alarm", "First click did not select alarms")
                     check(dashboard.item?.activeTabId === "plugin_dmsClock" && dashboard.item.shouldBeVisible, "Cold dashboard stayed hidden")
                     PopoutService.closeDankDash(); daemon.popoutService = host; clearTimers()
                     kbLauncherLoader.active = true; launcherModalStub.spotlightOpen = true
                     break
-                case 80:
+                case 81:
                     check(kbLauncherLoader.item, "Keyboard launcher content failed to load")
                     openKb("clock")
                     break
-                case 81: {
+                case 82: {
                     const kb = kbLauncherLoader.item
                     check(kb.controller.selectedItem?.name === "Open alarms", "Unexpected initial keyboard launcher result")
                     kb.focusSearchField()
@@ -1011,7 +1023,7 @@ ShellRoot {
                     kb.searchField.text = "clock 5m Tea"
                     break
                 }
-                case 82: {
+                case 83: {
                     const kb = kbLauncherLoader.item
                     check(launcherModalStub.spotlightOpen && kb.controller.selectedItem?.name === "Start timer · 00:05:00", "Timer preview missing before Escape")
                     kb.focusSearchField(); sendKey(Qt.Key_Escape)
@@ -1019,7 +1031,7 @@ ShellRoot {
                     openKb("clock 5m Pasta", true)
                     break
                 }
-                case 83: {
+                case 84: {
                     const kb = kbLauncherLoader.item, sel = kb.controller.selectedItem
                     check(launcherModalStub.spotlightOpen && sel?.name === "Start timer · 00:05:00" && sel?.subtitle === "Pasta", "Typed timer preview missing")
                     kb.focusSearchField(); sendKey(Qt.Key_Return)
@@ -1028,7 +1040,7 @@ ShellRoot {
                     openKb("timer 2m Ramen", true)
                     break
                 }
-                case 84: {
+                case 85: {
                     const kb = kbLauncherLoader.item
                     pickRow(i => i?.pluginId === "dmsClock" && i.name === "Start timer · 00:02:00" && i.subtitle === "Ramen",
                         "All-mode typed timer preview missing", kb.controller)

@@ -90,7 +90,7 @@ Compare places with `time difference TLV JFK` or `time difference London England
 
 ### Overview card and DankBar
 
-Click the DankBar pill for quick controls. Timers stay in creation order as you pause and resume them. To remove a countdown, click **Pause**, then **Delete** beside **Resume**. This leaves saved presets intact. Middle-click to pause, resume, or dismiss the current item.
+Click the DankBar pill for quick controls. Timers stay in creation order as you pause and resume them. To remove a countdown, click **Pause**, then **Delete** beside **Resume**. This leaves saved presets intact. Pause the stopwatch or Pomodoro to **Reset** it from the pill or Overview card. Middle-click to pause, resume, or dismiss the current item.
 
 The card and pill show ringing alerts first, followed by the shortest running timer, active Pomodoro, running stopwatch, snoozed alarm, paused work (timer, Pomodoro, stopwatch), and next alarm. Otherwise they show world clocks or local time.
 

@@ -9,7 +9,7 @@
 - Start, pause, and resume Stopwatch and Pomodoro from the DMS launcher.
 - Look up local times and cached weather or compare two cities from the DMS launcher.
 - Type `timer` or `clock timer` in the launcher to control individual countdowns and start saved presets.
-- Delete a paused timer directly from the DankBar popout.
+- Delete a paused timer or reset a paused stopwatch or Pomodoro directly from the DankBar popout.
 - Start named timers from the DMS launcher with `timer 20m Pizza` or the dedicated shortcut `clock 20m Pizza`.
 
 ## 0.1.1 — 2026-12-19
