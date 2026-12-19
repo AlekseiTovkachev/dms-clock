@@ -205,6 +205,7 @@ Item {
                         maximum: root.use24Hour ? 23 : 12
                         zeroPad: root.use24Hour
                         controlled: true
+                        nextStepper: editorMinuteStepper
                         onStepped: delta => { root.editorHour = (root.editorHour + delta + 24) % 24; }
                         onCommitted: val => root.setEditorHourFromDisplay(val)
                         onAccepted: root.saveEditor()
@@ -219,9 +220,11 @@ Item {
                     }
 
                     DigitStepper {
+                        id: editorMinuteStepper
                         unit: I18n.trFor("dmsClock", "Minute")
                         value: root.editorMinute
                         controlled: true
+                        previousStepper: editorHourStepper
                         onStepped: delta => { root.editorMinute = (root.editorMinute + delta + 60) % 60; }
                         onCommitted: val => { root.editorMinute = val; }
                         onAccepted: root.saveEditor()

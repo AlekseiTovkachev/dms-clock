@@ -372,14 +372,27 @@ ShellRoot {
                     checkBottomGap()
                     click(findButton(tab, "Add alarm"))
                     break
-                case 47:
+                case 47: {
                     check(findButton(tab, "Save") && !findButton(tab, "Delete"), "New alarm editor controls wrong")
+                    const alarmView = findItem(tab, item => item.editorHour !== undefined)
+                    check(alarmView, "Alarm view missing")
+                    // Type 4 digits seamlessly across Hour -> Minute without tabbing or deleting
+                    input.keyClick(Qt.Key_1, Qt.NoModifier, 1)
+                    input.keyClick(Qt.Key_4, Qt.NoModifier, 1)
+                    input.keyClick(Qt.Key_3, Qt.NoModifier, 1)
+                    input.keyClick(Qt.Key_5, Qt.NoModifier, 1)
+                    check(alarmView.editorHour === 14 && alarmView.editorMinute === 35, "4-digit entry failed: " + alarmView.editorHour + ":" + alarmView.editorMinute)
+                    // Overtype Minute directly without deleting existing digits
+                    input.keyClick(Qt.Key_0, Qt.NoModifier, 1)
+                    input.keyClick(Qt.Key_7, Qt.NoModifier, 1)
+                    check(alarmView.editorHour === 14 && alarmView.editorMinute === 7, "Direct overtype failed: " + alarmView.editorHour + ":" + alarmView.editorMinute)
                     click(findItem(tab, item => item.Accessible && item.Accessible.name === "Monday"))
                     click(findItem(tab, item => item.Accessible && item.Accessible.name === "Wednesday"))
                     click(findButton(tab, "Save"))
                     break
+                }
                 case 48:
-                    check(daemon.alarms.length === 1 && daemon.alarms[0].enabled && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
+                    check(daemon.alarms.length === 1 && daemon.alarms[0].enabled && daemon.alarms[0].hour === 14 && daemon.alarms[0].minute === 7 && daemon.alarms[0].weekdays.join(",") === "1,3", "Saved alarm schedule wrong")
                     check(!findItem(tab, item => item.iconName === "edit") && !findItem(tab, item => item.iconName === "delete"), "Alarm list should hide edit/delete icons")
                     daemon.saveAlarm({ hour: 9, minute: 30, label: "Standup", weekdays: [1, 2, 3, 4, 5], enabled: false })
                     checkBottomGap()

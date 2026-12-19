@@ -157,11 +157,11 @@ Item {
                 Row {
                     visible: !root.managingPresets
                     anchors.horizontalCenter: parent.horizontalCenter
-                    DigitStepper { id: hours; unit: I18n.trFor("dmsClock", "Hours"); maximum: 99; onAccepted: root.startCustomTimer() }
+                    DigitStepper { id: hours; unit: I18n.trFor("dmsClock", "Hours"); maximum: 99; nextStepper: minutes; onAccepted: root.startCustomTimer() }
                     Separator {}
-                    DigitStepper { id: minutes; unit: I18n.trFor("dmsClock", "Minutes"); value: 5; onAccepted: root.startCustomTimer() }
+                    DigitStepper { id: minutes; unit: I18n.trFor("dmsClock", "Minutes"); value: 5; previousStepper: hours; nextStepper: seconds; onAccepted: root.startCustomTimer() }
                     Separator {}
-                    DigitStepper { id: seconds; unit: I18n.trFor("dmsClock", "Seconds"); onAccepted: root.startCustomTimer() }
+                    DigitStepper { id: seconds; unit: I18n.trFor("dmsClock", "Seconds"); previousStepper: minutes; onAccepted: root.startCustomTimer() }
                 }
 
                 Row {
