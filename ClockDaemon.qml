@@ -42,6 +42,7 @@ QtObject {
     readonly property var timers: clockState?.timers ?? []
     readonly property var timerPresets: clockState?.timerPresets ?? []
     readonly property var worldClocks: clockState?.worldClocks ?? []
+    readonly property string _worldClockIdsKey: worldClocks.map(c => c?.id ?? "").sort().join("\n")
     readonly property var ringingAlerts: snapshot?.ringingAlerts ?? []
     readonly property bool hasRingingAlerts: ringingAlerts.length > 0
     readonly property bool hasActiveWork: snapshot?.hasActiveWork === true
@@ -359,7 +360,7 @@ QtObject {
     onPluginServiceChanged: { _loadPluginData(); _hydrateFromStorage(); }
     onPluginIdChanged: { _loadPluginData(); _hydrateFromStorage(); }
     onPluginDataChanged: _syncSettings()
-    onWorldClocksChanged: _ensureWeather().syncCities(root.worldClocks, false)
+    on_WorldClockIdsKeyChanged: _ensureWeather().syncCities(root.worldClocks, false)
 
     Component.onCompleted: {
         _loadPluginData();
