@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — 2026-12-20
+
+- Stopped background daemon timers completely when nothing is scheduled, and used Quickshell's shared `SystemClock.Minutes` for scheduled alarms, snoozes, ringing alerts, and world clocks instead of polling at 1 Hz.
+- Watched `/etc/localtime` changes via `FolderListModel` so live system timezone swaps (including same-offset swaps like UTC ↔ GMT) refresh automatically without idle polling.
+- Replaced idle `Timer`s on the DankBar pill, DDash Overview card, Alarm tab, and World Clock tab with `SystemClock` (`SystemClock.Minutes` when idle and `SystemClock.Seconds` only where live seconds are visible), and broke a `ClockDashCard` binding loop on clock transitions.
+- Clamped `CountdownRing` readout pixel sizing and replaced remaining literal `minimumPixelSize` values with `Theme` tokens.
+
 ## 0.2.1 — 2026-12-19
 
 - Replaced the 250 ms background daemon polling loop with a 1-second-aligned deadline timer, leaving sub-second animation strictly to visible views.
